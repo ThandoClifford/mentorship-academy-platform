@@ -92,6 +92,12 @@ export const workspaceRoutes = [
             exactActivePaths: ['mentorship/relationships', 'mentorship/relationships/:id'],
           },
           {
+            path: 'appointments',
+            label: 'Appointments',
+            icon: 'calendar',
+            activePaths: ['appointments', 'mentorship/relationships/:id/appointments'],
+          },
+          {
             path: 'goals',
             label: 'Goals & Progress',
             icon: 'goals',
@@ -191,6 +197,17 @@ export const workspaceRoutes = [
         path: 'mentorship/relationships/:id/messages',
         title: 'Messages',
         description: 'View and send messages with your mentor for this relationship.',
+      },
+      {
+        path: 'mentorship/relationships/:id/appointments',
+        title: 'Appointments',
+        description: 'Schedule and manage appointments with your assigned mentor.',
+      },
+      {
+        path: 'appointments',
+        navLabel: 'Appointments',
+        title: 'Appointments',
+        description: 'View and manage your mentorship appointments.',
       },
       {
         path: 'progress',
@@ -317,6 +334,12 @@ export const workspaceRoutes = [
         path: 'mentorship/relationships/:id/messages',
         title: 'Messages',
         description: 'View and send messages with your mentee for this relationship.',
+      },
+      {
+        path: 'appointments',
+        navLabel: 'Appointments',
+        title: 'Appointments',
+        description: 'Review appointment requests and manage confirmed mentorship sessions.',
       },
       {
         path: 'messages',

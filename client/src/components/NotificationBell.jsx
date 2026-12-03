@@ -97,6 +97,10 @@ export default function NotificationBell({ basePath }) {
     if (n.relatedEntityType === 'GOAL') {
       return `${basePath}/goals`;
     }
+    if (n.relatedEntityType === 'APPOINTMENT') {
+      if (basePath === '/mentor') return `${basePath}/appointments`;
+      return `${basePath}/mentor`;
+    }
     return null;
   }
 

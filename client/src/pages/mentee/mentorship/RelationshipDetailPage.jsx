@@ -240,6 +240,12 @@ export default function MenteeRelationshipDetailPage() {
                 Open Messages
               </Link>
             )}
+            <Link
+              className="button button-secondary"
+              to={`/mentee/mentorship/relationships/${relationship.id}/appointments`}
+            >
+              {relationship.status === 'ACTIVE' ? 'Schedule Appointment' : 'View Appointments'}
+            </Link>
             {canComplete && (
               <button
                 className="button button-secondary"

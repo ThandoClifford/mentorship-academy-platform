@@ -11,6 +11,8 @@ import MenteeProfilePage from './pages/mentee/ProfilePage.jsx';
 import MenteeDashboardPage from './pages/mentee/MenteeDashboardPage.jsx';
 import MentorProfilePage from './pages/mentor/ProfilePage.jsx';
 import MentorDashboardPage from './pages/mentor/MentorDashboardPage.jsx';
+import MentorReportsPage from './pages/mentor/ReportsPage.jsx';
+import MentorSettingsPage from './pages/mentor/MentorSettingsPage.jsx';
 import MenteeRequestMentorPage from './pages/mentee/mentorship/RequestMentorPage.jsx';
 import MenteeRequestMentorDetailPage from './pages/mentee/mentorship/RequestMentorDetailPage.jsx';
 import MenteeMyRequestsPage from './pages/mentee/mentorship/MyRequestsPage.jsx';
@@ -24,11 +26,14 @@ import MenteeGoalsPage from './pages/mentee/goals/MenteeGoalsPage.jsx';
 import MenteeGoalDetailPage from './pages/mentee/goals/MenteeGoalDetailPage.jsx';
 import MenteeProgressPage from './pages/mentee/goals/MenteeProgressPage.jsx';
 import MenteeFeedbackPage from './pages/mentee/FeedbackPage.jsx';
+import MentorFeedbackPage from './pages/mentor/FeedbackPage.jsx';
 import MentorGoalsPage from './pages/mentor/goals/MentorGoalsPage.jsx';
 import MentorGoalDetailPage from './pages/mentor/goals/MentorGoalDetailPage.jsx';
 import MenteeMessagesPage from './pages/mentee/messages/MessagesPage.jsx';
 import MessagesInboxPage from './pages/shared/MessagesInboxPage.jsx';
 import MentorMessagesPage from './pages/mentor/messages/MessagesPage.jsx';
+import MenteeAppointmentsPage from './pages/mentee/AppointmentsPage.jsx';
+import MentorAppointmentsPage from './pages/mentor/AppointmentsPage.jsx';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage.jsx';
 import AdminMentorApplicationsPage from './pages/admin/AdminMentorApplicationsPage.jsx';
 import AdminUsersPage from './pages/admin/AdminUsersPage.jsx';
@@ -126,6 +131,10 @@ export default function App() {
                   <MenteeRelationshipDetailPage />
                 ) : page.path === 'mentorship/relationships/:id/messages' && workspace.role === 'Mentee' ? (
                   <MenteeMessagesPage />
+                ) : page.path === 'mentorship/relationships/:id/appointments' && workspace.role === 'Mentee' ? (
+                  <MenteeAppointmentsPage />
+                ) : page.path === 'appointments' && workspace.role === 'Mentee' ? (
+                  <MenteeAppointmentsPage />
                 ) : page.path === 'messages' && workspace.role === 'Mentee' ? (
                   <MessagesInboxPage role="MENTEE" />
                 ) : page.path === 'messages' && workspace.role === 'Mentor' ? (
@@ -152,6 +161,14 @@ export default function App() {
                   <MentorRelationshipDetailPage />
                 ) : page.path === 'mentorship/relationships/:id/messages' && workspace.role === 'Mentor' ? (
                   <MentorMessagesPage />
+                ) : page.path === 'appointments' && workspace.role === 'Mentor' ? (
+                  <MentorAppointmentsPage />
+                ) : page.path === 'reports' && workspace.role === 'Mentor' ? (
+                  <MentorReportsPage />
+                ) : page.path === 'settings' && workspace.role === 'Mentor' ? (
+                  <MentorSettingsPage />
+                ) : page.path === 'feedback' && workspace.role === 'Mentor' ? (
+                  <MentorFeedbackPage />
                 ) : page.path === 'goals' && workspace.role === 'Mentor' ? (
                   <MentorGoalsPage />
                 ) : page.path === 'goals/:relationshipId/:goalId' && workspace.role === 'Mentor' ? (

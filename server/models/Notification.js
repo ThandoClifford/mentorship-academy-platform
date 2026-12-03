@@ -17,6 +17,11 @@ export const NOTIFICATION_TYPES = Object.freeze([
   'ADMIN_ANNOUNCEMENT',
   'RESOURCE_PUBLISHED',
   'CONTENT_PUBLISHED',
+  'APPOINTMENT_REQUESTED',
+  'APPOINTMENT_CONFIRMED',
+  'APPOINTMENT_CANCELLED',
+  'APPOINTMENT_RESCHEDULED',
+  'APPOINTMENT_COMPLETED',
 ]);
 
 export const NOTIFICATION_ENTITY_TYPES = Object.freeze([
@@ -28,6 +33,7 @@ export const NOTIFICATION_ENTITY_TYPES = Object.freeze([
   'CONTENT',
   'FEEDBACK',
   'REFLECTION',
+  'APPOINTMENT',
 ]);
 
 const notificationSchema = new mongoose.Schema(

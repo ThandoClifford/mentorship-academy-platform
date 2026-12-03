@@ -1,0 +1,41 @@
+﻿.appointments-toolbar { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.appointments-sections { display: grid; gap: 1.5rem; }
+.appointment-list { display: grid; gap: 1rem; }
+.appointment-card { border: 1px solid #ead7df; border-radius: 18px; background: #fff; padding: 1.2rem; box-shadow: 0 10px 30px rgba(74, 28, 44, 0.04); }
+.appointment-card-header { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+.appointment-card h3 { margin: 0; color: #4a1c2c; font-size: 1.05rem; }
+.appointment-meta { display: grid; gap: 0.35rem; margin-top: 0.75rem; color: #5f4b53; font-size: 0.95rem; }
+.appointment-meta strong { color: #4a1c2c; }
+.appointment-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; }
+.appointment-status { display: inline-flex; align-items: center; padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
+.appointment-status.status-requested { background: #fff3cd; color: #7a5a00; }
+.appointment-status.status-confirmed { background: #e7f6ec; color: #1f6b3a; }
+.appointment-status.status-cancelled { background: #fde8e8; color: #9b1c1c; }
+.appointment-status.status-rescheduled { background: #efe7ff; color: #5b3cc4; }
+.appointment-status.status-completed { background: #e8f1ff; color: #1f4b99; }
+.appointment-status.status-no_show { background: #f3f4f6; color: #4b5563; }
+.appointment-empty { padding: 1rem 1.1rem; border-radius: 14px; background: #fff8fb; color: #6b4c57; border: 1px dashed #e7cad6; }
+.appointment-modal-backdrop { position: fixed; inset: 0; background: rgba(40, 16, 26, 0.45); display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 1200; }
+.appointment-modal { width: min(760px, 100%); max-height: calc(100vh - 2rem); overflow: auto; background: #fff; border-radius: 22px; padding: 1.5rem; box-shadow: 0 24px 60px rgba(40, 16, 26, 0.2); }
+.appointment-modal h2 { margin: 0; color: #4a1c2c; }
+.appointment-modal-header { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; }
+.appointment-form-grid { display: grid; gap: 1rem; }
+.appointment-form-grid label { display: grid; gap: 0.4rem; color: #4a1c2c; font-weight: 600; }
+.appointment-form-grid input, .appointment-form-grid select, .appointment-form-grid textarea { width: 100%; border: 1px solid #dcc5ce; border-radius: 12px; padding: 0.75rem 0.9rem; font: inherit; color: #3a2430; background: #fff; }
+.appointment-form-grid textarea { min-height: 96px; resize: vertical; }
+.appointment-form-grid input:focus, .appointment-form-grid select:focus, .appointment-form-grid textarea:focus { outline: 2px solid #e8b7ca; border-color: #c96d93; }
+.appointment-inline-fields { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.availability-slots { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.availability-slot { border: 1px solid #dcc5ce; background: #fff; color: #4a1c2c; border-radius: 12px; padding: 0.7rem 0.8rem; cursor: pointer; font: inherit; font-weight: 600; }
+.availability-slot:hover { border-color: #c96d93; background: #fff8fb; }
+.availability-slot.selected { background: #4a1c2c; color: #fff; border-color: #4a1c2c; }
+.appointment-review { display: grid; gap: 0.5rem; padding: 1rem; border-radius: 14px; background: #fff8fb; border: 1px solid #ead7df; color: #5f4b53; }
+.appointment-review strong { color: #4a1c2c; }
+.appointment-notice { padding: 0.85rem 1rem; border-radius: 12px; font-size: 0.95rem; }
+.appointment-notice.error { background: #fde8e8; color: #9b1c1c; }
+.appointment-notice.success { background: #e7f6ec; color: #1f6b3a; }
+.appointment-notice.info { background: #fff8e8; color: #7a5a00; }
+.appointment-detail-grid { display: grid; gap: 0.65rem; color: #5f4b53; }
+.appointment-detail-grid strong { color: #4a1c2c; }
+.appointment-divider { height: 1px; background: #ead7df; margin: 1rem 0; }
+@media (max-width: 720px) { .appointment-inline-fields { grid-template-columns: 1fr; } .appointment-modal { padding: 1.1rem; } }

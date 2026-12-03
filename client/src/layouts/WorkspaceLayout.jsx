@@ -11,6 +11,7 @@ const iconPaths = {
   mentor: <><circle cx="9" cy="8" r="3.2" /><path d="M3 19c.6-2.8 2.7-4.5 6-4.5 1.5 0 2.8.4 3.8 1.1M16 8.5l1.5 1.5L21 6.5" /><path d="M15 15.5v4M13 17.5h4" /></>,
   goals: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" /></>,
   messages: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-9.5A7.5 7.5 0 0 1 10.5 4H12" /><path d="M15 4h6M18 1v6" /></>,
+  calendar: <><rect x="3" y="4.5" width="18" height="16" rx="2" /><path d="M8 2.5v4M16 2.5v4M3 9h18" /><path d="M9 14h3v3H9z" /></>,
   resources: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 1 4 16.5z" /><path d="M4 16.5A2.5 2.5 0 0 1 6.5 14H20M8 7h8M8 10h6" /></>,
   feedback: <><path d="M4 4h16v13H9l-5 4z" /><path d="m12 7 .9 2.2 2.4.2-1.8 1.5.6 2.3-2.1-1.2-2.1 1.2.6-2.3-1.8-1.5 2.4-.2z" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.5 2.6-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-3l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.5-2.6 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.5-2.6 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h3l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.5 2.6-1.4 1.1a7 7 0 0 1 0 1.7Z" /></>,
@@ -79,11 +80,7 @@ export default function WorkspaceLayout({ workspace }) {
       {menuOpen && <button className="workspace-menu-backdrop" type="button" aria-label="Close navigation" onClick={closeMenu} />}
       <aside className={`workspace-sidebar${menuOpen ? ' is-open' : ''}`}>
         <Link className="brand workspace-brand" to="/" onClick={closeMenu}>
-          <span className="brand-mark">MA</span>
-          <span className="brand-name">
-            <strong>Mentorship</strong>
-            <span>ACADEMY</span>
-          </span>
+          <img className="workspace-brand-logo" src="/tma-logo.png" alt="The Mentorship Academy" />
         </Link>
 
         {hasGroupedNavigation ? (

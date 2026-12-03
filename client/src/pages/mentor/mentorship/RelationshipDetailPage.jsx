@@ -261,6 +261,9 @@ export default function MentorRelationshipDetailPage() {
                 Open Messages
               </Link>
             )}
+            <Link className="button button-secondary" to="/mentor/appointments">
+              View Appointments
+            </Link>
             {canActivate && (
               <button
                 className="button button-primary"
