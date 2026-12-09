@@ -111,6 +111,36 @@ The command additionally refuses MongoDB URIs that do not point to
 these checks, so it cannot seed a remote/production MongoDB instance. Never
 enable this command in production.
 
+## First production administrator
+
+The one-time `node server/scripts/bootstrapAdmin.js` command creates the first
+administrator through the existing `User` model and password-hashing hook. It
+is never run during application startup. It refuses to modify an existing
+account, and refuses to run if an administrator already exists.
+
+In the Render backend service's environment settings, temporarily add:
+
+- `ADMIN_BOOTSTRAP_CONFIRM` with the exact value `CREATE_FIRST_ADMIN`
+- `ADMIN_FIRST_NAME`
+- `ADMIN_LAST_NAME`
+- `ADMIN_EMAIL`
+- `ADMIN_PASSWORD` (store it as a secret)
+
+Keep the existing `MONGO_URI` unchanged. Do not put the password in a shell
+command or commit it to a file. After the backend has loaded the temporary
+environment values, open its Render Shell at the repository root and run:
+
+```bash
+node server/scripts/bootstrapAdmin.js
+```
+
+The script prints only a generic success message. Verify by signing in through
+the platform and opening the admin dashboard; admin routes require a valid
+session and the `ADMIN` role. After successful verification, remove all five
+temporary `ADMIN_BOOTSTRAP_*` / `ADMIN_*` values listed above from the Render
+backend environment. Do not rerun the command if an account or administrator
+already exists; investigate manually rather than changing existing accounts.
+
 ## Production build
 
 ```bash
