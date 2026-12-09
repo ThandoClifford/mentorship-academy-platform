@@ -22,7 +22,9 @@ export function getDatabaseStatus() {
 }
 
 export async function connectDatabase() {
-  await mongoose.connect(process.env.MONGO_URI);
+  await mongoose.connect(process.env.MONGO_URI, {
+    dbName: 'mentorship_academy',
+  });
   console.info('Connected to MongoDB.');
 }
 
