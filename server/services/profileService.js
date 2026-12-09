@@ -260,7 +260,15 @@ const mentorEditableFields = new Set([
 ]);
 
 export async function getMenteeProfile(userId) {
-  return MenteeProfile.findOne({ user: userId }).lean();
+  return MenteeProfile.findOneAndUpdate(
+    { user: userId },
+    { $setOnInsert: { user: userId } },
+    {
+      new: true,
+      upsert: true,
+      setDefaultsOnInsert: true,
+    },
+  ).lean();
 }
 
 export async function saveMenteeProfile(userId, payload) {
