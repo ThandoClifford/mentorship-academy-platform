@@ -15,6 +15,7 @@ import {
   adjustRecommendation,
   approveRecommendation,
   createRecommendation,
+  getRecommendation,
   rejectRecommendation,
 } from '../services/matchRecommendationService.js';
 import {
@@ -180,6 +181,69 @@ test('creates a valid recommendation with membership references and pending stat
   assert.equal(recommendation.compatibilityScore, 82);
   assert.equal(recommendation.menteeMembership, String(fixture.menteeOneMembership._id));
   assert.equal(recommendation.mentorMembership, String(fixture.mentorOneMembership._id));
+  assert.equal(recommendation.aiAnalysis.status, 'DETERMINISTIC_ONLY');
+});
+
+test('validates and persists explicit AI analysis metadata', async () => {
+  const recommendation = await createRecommendation({
+    ...recommendationPayload(fixture.menteeOneMembership, fixture.mentorOneMembership, 'ai-analysis-run'),
+    aiAnalysis: {
+      status: 'AI_ANALYSIS_SUCCEEDED',
+      provider: 'openai',
+      model: 'test-model',
+      compatibilityScore: 88,
+      confidence: 91,
+      strengths: ['Shared expertise'],
+      developmentOpportunities: ['Leadership development'],
+      sharedInterests: ['Product strategy'],
+      reason: 'Career goals align with mentor expertise.',
+      generatedAt: new Date(),
+      promptVersion: 'test-prompt',
+      deterministicScoreBeforeAI: 82,
+      shortlistedForAI: true,
+      analysisSource: 'COHORT_SHORTLIST',
+    },
+  });
+  assert.equal(recommendation.aiAnalysis.status, 'AI_ANALYSIS_SUCCEEDED');
+  assert.equal(recommendation.aiAnalysis.compatibilityScore, 88);
+  assert.equal(recommendation.aiAnalysis.confidence, 91);
+  assert.equal(recommendation.aiAnalysis.provider, 'openai');
+});
+
+test('rejects invalid AI analysis status and incomplete successful metadata', async () => {
+  const base = recommendationPayload(
+    fixture.menteeOneMembership,
+    fixture.mentorOneMembership,
+    'invalid-ai-analysis-run',
+  );
+  await assert.rejects(
+    createRecommendation({ ...base, aiAnalysis: { status: 'AI_SELECTED_MENTOR' } }),
+    assertApiErrorStatus(400),
+  );
+  await assert.rejects(
+    createRecommendation({
+      ...base,
+      aiAnalysis: { status: 'AI_ANALYSIS_SUCCEEDED', compatibilityScore: 80 },
+    }),
+    assertApiErrorStatus(400),
+  );
+});
+
+test('recommendation API omits internal AI provider error codes', async () => {
+  const recommendation = await createRecommendation({
+    ...recommendationPayload(
+      fixture.menteeTwoMembership,
+      fixture.mentorOneMembership,
+      'internal-ai-error-response',
+    ),
+    aiAnalysis: {
+      status: 'AI_ANALYSIS_FAILED',
+      errorCode: 'AI_PROVIDER_ERROR',
+    },
+  });
+  const response = await getRecommendation(fixture.cohort._id, recommendation.id);
+  assert.equal(response.aiAnalysis.status, 'AI_ANALYSIS_FAILED');
+  assert.equal(Object.hasOwn(response.aiAnalysis, 'errorCode'), false);
 });
 
 test('rejects missing, cross-cohort, and inactive membership references', async () => {
@@ -230,6 +294,47 @@ test('allows an explicit admin adjustment of an approved recommendation', async 
   const audit = await AuditLog.findOne({ entityId: recommendation.id, action: 'MATCH_RECOMMENDATION_ADJUSTED' }).sort({ createdAt: -1 }).lean();
   assert.equal(audit.metadata.previousStatus, 'APPROVED');
   assert.equal(audit.metadata.newStatus, 'ADJUSTED');
+});
+
+test('changing the proposed mentor marks prior AI analysis stale and preserves its audit snapshot', async () => {
+  const recommendation = await createRecommendation({
+    ...recommendationPayload(
+      fixture.menteeOneMembership,
+      fixture.mentorOneMembership,
+      'stale-ai-adjustment-run',
+    ),
+    aiAnalysis: {
+      status: 'AI_ANALYSIS_SUCCEEDED',
+      provider: 'openai',
+      model: 'test-model',
+      compatibilityScore: 88,
+      confidence: 91,
+      strengths: ['Shared expertise'],
+      developmentOpportunities: ['Leadership development'],
+      sharedInterests: ['Product strategy'],
+      reason: 'Career goals align with mentor expertise.',
+      generatedAt: new Date(),
+      promptVersion: 'test-prompt',
+      deterministicScoreBeforeAI: 82,
+      candidateRankBeforeAI: 1,
+      shortlistedForAI: true,
+      analysisSource: 'COHORT_SHORTLIST',
+    },
+  });
+  const adjusted = await adjustRecommendation(
+    fixture.admin._id,
+    fixture.cohort._id,
+    recommendation.id,
+    {
+      reason: 'Administrator selected a different mentor.',
+      mentorMembership: String(fixture.mentorTwoMembership._id),
+    },
+  );
+  assert.equal(adjusted.aiAnalysis.status, 'STALE');
+  assert.equal(adjusted.aiAnalysis.staleReason, 'MENTOR_CHANGED_AFTER_AI_ANALYSIS');
+  assert.equal(adjusted.aiAnalysis.compatibilityScore, 88);
+  assert.equal(adjusted.adjustmentHistory[0].previous.aiAnalysis.status, 'AI_ANALYSIS_SUCCEEDED');
+  assert.equal(adjusted.adjustmentHistory[0].previous.aiAnalysis.model, 'test-model');
 });
 
 test('approves a recommendation, audits the transition, and blocks an approved duplicate', async () => {
@@ -498,6 +603,48 @@ test('allows approved mentees within capacity and blocks approvals over capacity
       await AuditLog.countDocuments({
         entityId: third.id,
         action: 'COHORT_PAIRING_APPROVAL_REJECTED',
+      }),
+      1,
+    );
+  } finally {
+    await AcademySettings.updateOne({ key: 'academy' }, { $set: { maxMenteesPerMentor: 10 } });
+  }
+});
+
+test('serializes concurrent approvals against the same mentor capacity', async (t) => {
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  if (!hello.setName && hello.msg !== 'isdbgrid') {
+    t.skip('MongoDB transactions are unavailable on this standalone server.');
+    return;
+  }
+  await AcademySettings.updateOne({ key: 'academy' }, { $set: { maxMenteesPerMentor: 1 } });
+  try {
+    const mentorUser = await createUser('concurrent-capacity-mentor', USER_ROLES.MENTOR);
+    await MentorProfile.create({ user: mentorUser._id, status: 'APPROVED' });
+    const mentorMembership = await createMembership(
+      fixture.cohort,
+      mentorUser,
+      'MENTOR',
+      fixture.admin,
+    );
+    const mentees = await Promise.all([
+      createCohortMentee('concurrent-capacity-one'),
+      createCohortMentee('concurrent-capacity-two'),
+    ]);
+    const recommendations = await Promise.all(mentees.map(({ membership }, index) => (
+      createRecommendation(
+        recommendationPayload(membership, mentorMembership, `concurrent-capacity-${index}`),
+      )
+    )));
+    const results = await Promise.allSettled(recommendations.map(({ id }) => (
+      approveRecommendation(fixture.admin._id, fixture.cohort._id, id)
+    )));
+
+    assert.equal(results.filter(({ status }) => status === 'fulfilled').length, 1);
+    assert.equal(
+      await MentorshipRelationship.countDocuments({
+        mentor: mentorUser._id,
+        status: { $in: ['ACCEPTED', 'ACTIVE'] },
       }),
       1,
     );

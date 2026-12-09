@@ -173,6 +173,35 @@
   text-decoration: underline;
 }
 
+.resource-card-document-button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #a72c66;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.resource-card-document-button:hover {
+  color: var(--pink);
+  text-decoration: underline;
+}
+
+.resource-document-download {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.resource-document-download-error {
+  width: 100%;
+  color: #8f284e;
+  font-size: 10px;
+}
+
 .resource-library-state,
 .resource-library-empty {
   display: flex;

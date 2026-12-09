@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as mentorshipService from '../../../services/mentorshipService.js';
 import * as profileService from '../../../services/profileService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
 
 export default function RequestMentorDetailPage() {
   const { user } = useAuth();
@@ -109,18 +110,7 @@ export default function RequestMentorDetailPage() {
 
       <article className="mentor-detail-card">
         <div className="mentor-detail-header">
-          {mentor.profilePhoto ? (
-            <img
-              className="mentor-detail-avatar"
-              src={mentor.profilePhoto}
-              alt=""
-              loading="lazy"
-            />
-          ) : (
-            <div className="mentor-detail-avatar placeholder" aria-hidden="true">
-              {mentor.firstName?.[0]}{mentor.lastName?.[0]}
-            </div>
-          )}
+          <ProfileAvatar className="mentor-detail-avatar" user={mentor} />
           <div className="mentor-detail-info">
             <h2 className="mentor-detail-name">
               {mentor.firstName} {mentor.lastName}

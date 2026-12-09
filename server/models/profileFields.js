@@ -1,3 +1,6 @@
+import mongoose from 'mongoose';
+import { normalizeIanaTimeZone } from '../utils/timeZone.js';
+
 export const AVAILABILITY_DAYS = Object.freeze([
   'MONDAY',
   'TUESDAY',
@@ -60,7 +63,7 @@ export function createEnumArrayField(values) {
   };
 }
 
-export function createAvailabilitySchema() {
+export function createAvailabilitySchema({ validateTimeZone = false } = {}) {
   return {
     days: createEnumArrayField(AVAILABILITY_DAYS),
     timeZone: {
@@ -68,6 +71,16 @@ export function createAvailabilitySchema() {
       trim: true,
       maxlength: 80,
       default: '',
+      ...(validateTimeZone && {
+        set: (value) => {
+          const normalized = normalizeIanaTimeZone(value);
+          return normalized === null ? value : normalized;
+        },
+        validate: {
+          validator: (value) => normalizeIanaTimeZone(value) !== null,
+          message: 'Time zone must be a valid IANA time zone.',
+        },
+      }),
     },
     timeSlots: {
       type: [
@@ -103,4 +116,3 @@ export function createAvailabilitySchema() {
     },
   };
 }
-import mongoose from 'mongoose';

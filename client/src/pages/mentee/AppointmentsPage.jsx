@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import * as appointmentService from '../../services/appointmentService.js';
 import * as mentorshipService from '../../services/mentorshipService.js';
@@ -185,12 +185,12 @@ function ScheduleModal({ open, onClose, relationship, mode, initialAppointment, 
   }, [open, initialAppointment]);
 
   const loadSlots = useCallback(async () => {
-    if (!relationship?._id || !date) return;
+    if (!relationship?.id || !date) return;
     setSlotsLoading(true);
     setSlotsError('');
     setSelectedSlot(null);
     try {
-      const data = await appointmentService.getMenteeAppointmentAvailability(relationship._id, { date });
+      const data = await appointmentService.getMenteeAppointmentAvailability(relationship.id, { date });
       setAvailability(data.availability);
     } catch (err) {
       setAvailability(null);
@@ -198,7 +198,7 @@ function ScheduleModal({ open, onClose, relationship, mode, initialAppointment, 
     } finally {
       setSlotsLoading(false);
     }
-  }, [relationship?._id, date]);
+  }, [relationship?.id, date]);
 
   useEffect(() => {
     if (open && step === 1) {
@@ -245,12 +245,12 @@ function ScheduleModal({ open, onClose, relationship, mode, initialAppointment, 
     };
     try {
       if (mode === 'reschedule') {
-        await appointmentService.rescheduleMenteeAppointment(relationship._id, initialAppointment._id, {
+        await appointmentService.rescheduleMenteeAppointment(relationship.id, initialAppointment._id, {
           ...payload,
           cancellationReason: 'Rescheduled by mentee',
         });
       } else {
-        await appointmentService.createMenteeAppointment(relationship._id, payload);
+        await appointmentService.createMenteeAppointment(relationship.id, payload);
       }
       onSubmitted(mode === 'reschedule' ? 'Appointment reschedule request submitted.' : 'Appointment request submitted. Waiting for mentor confirmation.');
       onClose();
@@ -388,30 +388,41 @@ export default function MenteeAppointmentsPage() {
   const [relationship, setRelationship] = useState(null);
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [relationshipsLoading, setRelationshipsLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [scheduleMessage, setScheduleMessage] = useState('');
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleSelectionOpen, setScheduleSelectionOpen] = useState(false);
+  const [schedulePending, setSchedulePending] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
   const [detail, setDetail] = useState(null);
   const [actionBusy, setActionBusy] = useState('');
+  const autoOpenedRelationshipId = useRef('');
 
   useEffect(() => {
     if (relationshipIdParam) setSelectedRelationshipId(relationshipIdParam);
   }, [relationshipIdParam]);
 
   const loadRelationships = useCallback(async () => {
+    setRelationshipsLoading(true);
     try {
       const data = await mentorshipService.getMyMentorshipRelationships();
       const list = data.relationships || [];
       setRelationships(list);
-      if (!relationshipIdParam && !selectedRelationshipId) {
-        const active = list.find((r) => r.status === 'ACTIVE') || list[0];
-        if (active) setSelectedRelationshipId(active._id);
+      if (!relationshipIdParam) {
+        setSelectedRelationshipId((current) => {
+          if (current) return current;
+          const active = list.find((r) => r.status === 'ACTIVE') || list[0];
+          return active?.id || '';
+        });
       }
     } catch (err) {
       setError(appointmentError(err, 'Unable to load relationships.'));
+    } finally {
+      setRelationshipsLoading(false);
     }
-  }, [relationshipIdParam, selectedRelationshipId]);
+  }, [relationshipIdParam]);
 
   const loadData = useCallback(async () => {
     if (!selectedRelationshipId) {
@@ -442,6 +453,68 @@ export default function MenteeAppointmentsPage() {
   const upcoming = useMemo(() => appointments.filter((a) => UPCOMING_STATUSES.has(a.status)), [appointments]);
   const history = useMemo(() => appointments.filter((a) => HISTORY_STATUSES.has(a.status)), [appointments]);
   const canSchedule = relationship?.status === 'ACTIVE';
+  const schedulableRelationships = useMemo(() => relationships.filter((r) => r.status === 'ACTIVE'), [relationships]);
+  const activeRelationships = useMemo(() => relationships.filter((r) => r.status === 'ACTIVE' || r.status === 'ACCEPTED'), [relationships]);
+
+  useEffect(() => {
+    if (
+      !relationshipIdParam
+      || relationship?.id !== relationshipIdParam
+      || relationship.status !== 'ACTIVE'
+      || autoOpenedRelationshipId.current === relationshipIdParam
+    ) {
+      return;
+    }
+
+    autoOpenedRelationshipId.current = relationshipIdParam;
+    setRescheduleTarget(null);
+    setScheduleOpen(true);
+  }, [relationship, relationshipIdParam]);
+
+  function openBookingForRelationship(selectedRelationship) {
+    setScheduleMessage('');
+    setSelectedRelationshipId(selectedRelationship.id);
+    setRelationship(selectedRelationship);
+    setRescheduleTarget(null);
+    setScheduleSelectionOpen(false);
+    setScheduleOpen(true);
+  }
+
+  function beginScheduling() {
+    setScheduleMessage('');
+    if (schedulableRelationships.length === 0) {
+      setScheduleMessage('You need an active mentorship relationship before scheduling an appointment.');
+    } else if (schedulableRelationships.length === 1) {
+      openBookingForRelationship(schedulableRelationships[0]);
+    } else {
+      setScheduleSelectionOpen(true);
+    }
+  }
+
+  function handleScheduleClick() {
+    if (relationshipIdParam) {
+      if (canSchedule) {
+        setScheduleMessage('');
+        setRescheduleTarget(null);
+        setScheduleOpen(true);
+      }
+      return;
+    }
+
+    if (relationshipsLoading) {
+      setScheduleMessage('Loading your mentorship relationships…');
+      setSchedulePending(true);
+      return;
+    }
+
+    beginScheduling();
+  }
+
+  useEffect(() => {
+    if (!schedulePending || relationshipsLoading) return;
+    setSchedulePending(false);
+    beginScheduling();
+  }, [schedulePending, relationshipsLoading, schedulableRelationships]);
 
   async function handleCancel(appointment) {
     const reason = window.prompt('Cancellation reason (optional):', '') || '';
@@ -458,8 +531,6 @@ export default function MenteeAppointmentsPage() {
     }
   }
 
-  const activeRelationships = relationships.filter((r) => r.status === 'ACTIVE' || r.status === 'ACCEPTED');
-
   return (
     <div className="mentorship-page">
       <div className="appointments-toolbar">
@@ -472,7 +543,7 @@ export default function MenteeAppointmentsPage() {
               Relationship
               <select value={selectedRelationshipId} onChange={(e) => setSelectedRelationshipId(e.target.value)} style={{ marginLeft: '0.5rem', padding: '0.45rem', borderRadius: '8px', border: '1px solid #dcc5ce' }}>
                 {activeRelationships.map((r) => (
-                  <option key={r._id} value={r._id}>{r.mentor?.firstName} {r.mentor?.lastName} ({r.status})</option>
+                  <option key={r.id} value={r.id}>{r.mentor?.firstName} {r.mentor?.lastName} ({r.status})</option>
                 ))}
               </select>
             </label>
@@ -480,15 +551,16 @@ export default function MenteeAppointmentsPage() {
         </div>
         <div className="appointment-actions">
           {relationshipIdParam ? <Link to="/mentee/mentor" className="button-secondary">Back to relationships</Link> : null}
-          <button type="button" className="button-primary" onClick={() => { setRescheduleTarget(null); setScheduleOpen(true); }} disabled={!canSchedule}>
+          <button type="button" className="button-primary" onClick={handleScheduleClick} disabled={Boolean(relationshipIdParam) && !canSchedule}>
             Schedule Appointment
           </button>
         </div>
       </div>
 
+      {scheduleMessage ? <div className="appointment-notice info" style={{ marginTop: '1rem' }} role="status">{scheduleMessage}</div> : null}
       {notice ? <div className="appointment-notice success" style={{ marginTop: '1rem' }}>{notice}</div> : null}
       {error ? <div className="appointment-notice error" style={{ marginTop: '1rem' }}>{error}</div> : null}
-      {!canSchedule && relationship ? <div className="appointment-notice info" style={{ marginTop: '1rem' }}>Appointments can be scheduled only for ACTIVE mentorship relationships.</div> : null}
+      {relationshipIdParam && !canSchedule && relationship ? <div className="appointment-notice info" style={{ marginTop: '1rem' }}>Appointments can be scheduled only for ACTIVE mentorship relationships.</div> : null}
 
       {loading ? <div className="appointment-notice info" style={{ marginTop: '1rem' }}>Loading appointments...</div> : (
         <div className="appointments-sections" style={{ marginTop: '1.5rem' }}>
@@ -540,6 +612,26 @@ export default function MenteeAppointmentsPage() {
       )}
 
       <DetailModal appointment={detail} onClose={() => setDetail(null)} />
+      {scheduleSelectionOpen ? (
+        <div className="appointment-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="appointment-modal">
+            <div className="appointment-modal-header">
+              <div>
+                <h2>Select Mentor</h2>
+                <p style={{ margin: '0.35rem 0 0', color: '#6b4c57' }}>Choose an active mentorship relationship to schedule with.</p>
+              </div>
+              <button type="button" className="button-secondary" onClick={() => setScheduleSelectionOpen(false)}>Close</button>
+            </div>
+            <div className="appointment-form-grid">
+              {schedulableRelationships.map((r) => (
+                <button key={r.id} type="button" className="button button-secondary" onClick={() => openBookingForRelationship(r)}>
+                  {`${r.mentor?.firstName || ''} ${r.mentor?.lastName || ''}`.trim() || 'Mentor'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
       <ScheduleModal
         open={scheduleOpen}
         onClose={() => { setScheduleOpen(false); setRescheduleTarget(null); }}

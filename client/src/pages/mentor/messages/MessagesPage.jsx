@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as mentorshipService from '../../../services/mentorshipService.js';
 import * as messageService from '../../../services/messageService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
+import { getMessageAvatarUser } from '../../../utils/messageAvatar.js';
 
 function formatTime(value) {
   if (!value) return '';
@@ -141,13 +143,19 @@ export default function MentorMessagesPage() {
               const senderName = mine
                 ? 'You'
                 : `${msg.sender?.firstName || ''} ${msg.sender?.lastName || ''}`.trim() || 'Participant';
+              const avatarUser = getMessageAvatarUser(msg, relationship, user, myId);
+              const avatar = <ProfileAvatar className="message-avatar" user={avatarUser} />;
+              const bubble = (
+                <div className="message-bubble">
+                  <div className="message-sender">{senderName}</div>
+                  <div className="message-content">{msg.content}</div>
+                  <div className="message-time">{formatTime(msg.createdAt)}</div>
+                </div>
+              );
               return (
                 <div key={msg.id} className={`message-row ${mine ? 'mine' : 'theirs'}`}>
-                  <div className="message-bubble">
-                    <div className="message-sender">{senderName}</div>
-                    <div className="message-content">{msg.content}</div>
-                    <div className="message-time">{formatTime(msg.createdAt)}</div>
-                  </div>
+                  {mine ? bubble : avatar}
+                  {mine ? avatar : bubble}
                 </div>
               );
             })

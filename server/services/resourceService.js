@@ -1,6 +1,11 @@
 import mongoose from 'mongoose';
 import Resource, { RESOURCE_AUDIENCES, RESOURCE_CATEGORIES, RESOURCE_TYPES } from '../models/Resource.js';
 import ApiError from '../utils/ApiError.js';
+import {
+  deleteStoredResourceDocument,
+  getResourceDocumentPath,
+  storeResourceDocument,
+} from '../utils/resourceDocumentStorage.js';
 
 function toSafeUser(user) {
   if (!user) return null;
@@ -39,6 +44,17 @@ function normalizeAudience(value) {
     return audience;
   }
 
+  if (typeof value === 'string' && value.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return normalizeAudience(parsed);
+    } catch {
+      throw new ApiError(400, 'Resource audience is invalid.', {
+        audience: 'Audience must be a valid list of roles.',
+      });
+    }
+  }
+
   if (typeof value !== 'string') {
     throw new ApiError(400, 'Resource audience is invalid.', {
       audience: 'Audience must be ALL, MENTEE, MENTOR, or ADMIN.',
@@ -67,6 +83,13 @@ function toSafeResource(resource) {
     type: resource.type,
     category: resource.category,
     url: resource.url || '',
+    document: resource.documentKey
+      ? {
+          originalFilename: resource.documentOriginalFilename || '',
+          mimeType: resource.documentMimeType || '',
+          size: resource.documentSize || 0,
+        }
+      : null,
     image: resource.image || '',
     audience: resource.audience || ['ALL'],
     published: Boolean(resource.published),
@@ -125,6 +148,32 @@ export async function getResourceById(resourceId, user) {
   return toSafeResource(resource);
 }
 
+export async function getResourceDocument(resourceId, user) {
+  if (!mongoose.isValidObjectId(resourceId)) {
+    throw new ApiError(400, 'Invalid resource ID.');
+  }
+
+  const resource = await Resource.findById(resourceId).lean();
+  if (!resource || resource.type !== 'DOCUMENT' || !resource.documentKey) {
+    throw new ApiError(404, 'Resource document not found.');
+  }
+
+  const audience = Array.isArray(resource.audience) ? resource.audience : ['ALL'];
+  const canView = user?.role === 'ADMIN' || (
+    resource.published &&
+    (audience.includes('ALL') || (user && audience.includes(user.role)))
+  );
+  if (!canView) {
+    throw new ApiError(403, 'You are not authorized to view this resource.');
+  }
+
+  return {
+    filePath: getResourceDocumentPath(resource.documentKey),
+    originalFilename: resource.documentOriginalFilename,
+    mimeType: resource.documentMimeType,
+  };
+}
+
 export async function listAdminResources() {
   const resources = await Resource.find({})
     .sort({ createdAt: -1 })
@@ -134,7 +183,16 @@ export async function listAdminResources() {
   return resources.map(toSafeResource);
 }
 
-export async function createResource(adminId, payload) {
+async function removeUnusedDocument(documentKey) {
+  if (!documentKey) return;
+  try {
+    await deleteStoredResourceDocument(documentKey);
+  } catch (error) {
+    console.error('Unable to remove an unused resource document.', error);
+  }
+}
+
+export async function createResource(adminId, payload, documentFile) {
   if (!mongoose.isValidObjectId(adminId)) {
     throw new ApiError(400, 'Invalid admin ID.');
   }
@@ -158,23 +216,44 @@ export async function createResource(adminId, payload) {
     throw new ApiError(400, 'Resource category is invalid.', { category: 'Unsupported resource category.' });
   }
 
-  const resource = await Resource.create({
-    title,
-    description,
-    type,
-    category,
-    url,
-    image,
-    audience: 'audience' in data ? normalizeAudience(data.audience) : ['ALL'],
-    published,
-    createdBy: adminId,
-  });
+  if (type === 'DOCUMENT' && !documentFile) {
+    throw new ApiError(400, 'Choose a document before saving this resource.', {
+      document: 'A document file is required.',
+    });
+  }
+  if (type !== 'DOCUMENT' && documentFile) {
+    throw new ApiError(400, 'Document files can only be uploaded for DOCUMENT resources.');
+  }
 
-  await resource.populate('createdBy', 'firstName lastName email role');
-  return toSafeResource(resource.toObject ? resource.toObject() : resource);
+  let storedDocument;
+  try {
+    if (type === 'DOCUMENT') storedDocument = await storeResourceDocument(documentFile);
+
+    const resource = await Resource.create({
+      title,
+      description,
+      type,
+      category,
+      url: type === 'DOCUMENT' ? '' : url,
+      documentKey: storedDocument?.documentKey || '',
+      documentOriginalFilename: storedDocument?.originalFilename || '',
+      documentMimeType: storedDocument?.mimeType || '',
+      documentSize: storedDocument?.size || 0,
+      image,
+      audience: 'audience' in data ? normalizeAudience(data.audience) : ['ALL'],
+      published,
+      createdBy: adminId,
+    });
+
+    await resource.populate('createdBy', 'firstName lastName email role');
+    return toSafeResource(resource.toObject ? resource.toObject() : resource);
+  } catch (error) {
+    await removeUnusedDocument(storedDocument?.documentKey);
+    throw error;
+  }
 }
 
-export async function updateResource(adminId, resourceId, payload) {
+export async function updateResource(adminId, resourceId, payload, documentFile) {
   if (!mongoose.isValidObjectId(resourceId)) {
     throw new ApiError(400, 'Invalid resource ID.');
   }
@@ -186,13 +265,22 @@ export async function updateResource(adminId, resourceId, payload) {
     throw new ApiError(404, 'Resource not found.');
   }
 
+  const type = typeof update.type === 'string' ? update.type.toUpperCase() : resource.type;
+  if (!RESOURCE_TYPES.includes(type)) {
+    throw new ApiError(400, 'Resource type is invalid.', { type: 'Unsupported resource type.' });
+  }
+  if (type === 'DOCUMENT' && !documentFile && !resource.documentKey) {
+    throw new ApiError(400, 'Choose a document before saving this resource.', {
+      document: 'A document file is required.',
+    });
+  }
+  if (type !== 'DOCUMENT' && documentFile) {
+    throw new ApiError(400, 'Document files can only be uploaded for DOCUMENT resources.');
+  }
+
   if (typeof update.title === 'string') resource.title = update.title.trim();
   if (typeof update.description === 'string') resource.description = update.description.trim();
   if (typeof update.type === 'string') {
-    const type = update.type.toUpperCase();
-    if (!RESOURCE_TYPES.includes(type)) {
-      throw new ApiError(400, 'Resource type is invalid.', { type: 'Unsupported resource type.' });
-    }
     resource.type = type;
   }
   if (typeof update.category === 'string') {
@@ -206,12 +294,36 @@ export async function updateResource(adminId, resourceId, payload) {
   if ('image' in update) resource.image = typeof update.image === 'string' ? update.image.trim() : '';
   if ('audience' in update) resource.audience = normalizeAudience(update.audience);
   if ('published' in update) resource.published = published;
+  const previousDocumentKey = resource.documentKey;
+  let storedDocument;
+  if (type === 'DOCUMENT') {
+    if (documentFile) storedDocument = await storeResourceDocument(documentFile);
+    resource.documentKey = storedDocument?.documentKey || resource.documentKey;
+    resource.documentOriginalFilename = storedDocument?.originalFilename || resource.documentOriginalFilename;
+    resource.documentMimeType = storedDocument?.mimeType || resource.documentMimeType;
+    resource.documentSize = storedDocument?.size || resource.documentSize;
+    resource.url = '';
+  } else {
+    resource.documentKey = '';
+    resource.documentOriginalFilename = '';
+    resource.documentMimeType = '';
+    resource.documentSize = 0;
+  }
 
   if (!resource.title?.trim()) {
+    await removeUnusedDocument(storedDocument?.documentKey);
     throw new ApiError(400, 'Resource title is required.', { title: 'Provide a title.' });
   }
 
-  await resource.save();
+  try {
+    await resource.save();
+  } catch (error) {
+    await removeUnusedDocument(storedDocument?.documentKey);
+    throw error;
+  }
+  if (previousDocumentKey && previousDocumentKey !== resource.documentKey) {
+    await removeUnusedDocument(previousDocumentKey);
+  }
   await resource.populate('createdBy', 'firstName lastName email role');
   return toSafeResource(resource.toObject ? resource.toObject() : resource);
 }
@@ -257,5 +369,6 @@ export async function deleteResource(resourceId) {
   }
 
   await resource.deleteOne();
+  await removeUnusedDocument(resource.documentKey);
   return { deleted: true, id: resourceId };
 }

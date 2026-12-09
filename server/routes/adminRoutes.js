@@ -35,6 +35,7 @@ import {
   generateCohortRecommendations,
   getRecommendation,
   listRecommendationsForCohort,
+  reanalyzeRecommendation,
   rejectRecommendation,
 } from '../controllers/matchRecommendationController.js';
 
@@ -90,6 +91,10 @@ router.patch(
 router.patch(
   '/cohorts/:cohortId/recommendations/:recommendationId/adjust',
   asyncHandler(adjustRecommendation),
+);
+router.post(
+  '/cohorts/:cohortId/recommendations/:recommendationId/reanalyze',
+  asyncHandler(reanalyzeRecommendation),
 );
 
 router.post('/notifications/broadcast', asyncHandler(broadcastAdminNotifications));

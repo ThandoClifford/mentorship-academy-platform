@@ -115,6 +115,11 @@ export default function AdminCohortMatchingPage() {
   const [profiles, setProfiles] = useState(null);
   const [profilesState, setProfilesState] = useState({ loading: false, error: '' });
   const [reviewState, setReviewState] = useState({ saving: false, error: '' });
+  const [reanalysisState, setReanalysisState] = useState({
+    loading: false,
+    error: '',
+    success: '',
+  });
 
   useEffect(() => {
     detailRequestId.current += 1;
@@ -125,6 +130,7 @@ export default function AdminCohortMatchingPage() {
     setNotice('');
     setSelectedRecommendation(null);
     setProfiles(null);
+    setReanalysisState({ loading: false, error: '', success: '' });
   }, [cohortId]);
 
   useEffect(() => {
@@ -258,6 +264,7 @@ export default function AdminCohortMatchingPage() {
     setDetailsState({ loading: true, error: '' });
     setProfilesState({ loading: true, error: '' });
     setReviewState({ saving: false, error: '' });
+    setReanalysisState({ loading: false, error: '', success: '' });
     try {
       const result = await matchRecommendationService.getCohortRecommendation(
         cohortId,
@@ -284,10 +291,43 @@ export default function AdminCohortMatchingPage() {
     setDetailsState({ loading: false, error: '' });
     setProfilesState({ loading: false, error: '' });
     setReviewState({ saving: false, error: '' });
+    setReanalysisState({ loading: false, error: '', success: '' });
+  }
+
+  async function reanalyzeSelectedRecommendation() {
+    if (
+      !selectedRecommendation ||
+      reanalysisState.loading ||
+      reviewState.saving
+    ) return;
+    const recommendationId = selectedRecommendation.id;
+    setReanalysisState({ loading: true, error: '', success: '' });
+    try {
+      const result = await matchRecommendationService.reanalyzeCohortRecommendation(
+        cohortId,
+        recommendationId,
+      );
+      if (detailRequestId.current && selectedRecommendation?.id === recommendationId) {
+        setSelectedRecommendation(result.recommendation);
+        setDetailsState({ loading: false, error: '' });
+        setReanalysisState({
+          loading: false,
+          error: '',
+          success: 'AI analysis refreshed for the current mentor pairing.',
+        });
+      }
+      refreshPage();
+    } catch (error) {
+      setReanalysisState({
+        loading: false,
+        error: adminErrorMessage(error, 'Could not reanalyze this recommendation. Try again.'),
+        success: '',
+      });
+    }
   }
 
   async function performReview(action, payload) {
-    if (!selectedRecommendation || reviewState.saving) return;
+    if (!selectedRecommendation || reviewState.saving || reanalysisState.loading) return;
     const recommendationId = selectedRecommendation.id;
     setReviewState({ saving: true, error: '' });
     try {
@@ -491,6 +531,10 @@ export default function AdminCohortMatchingPage() {
         profilesError={profilesState.error}
         profilesLoading={profilesState.loading}
         recommendation={selectedRecommendation}
+        onReanalyze={reanalyzeSelectedRecommendation}
+        reanalysisError={reanalysisState.error}
+        reanalyzing={reanalysisState.loading}
+        reanalysisSuccess={reanalysisState.success}
         saving={reviewState.saving}
       />
     </section>

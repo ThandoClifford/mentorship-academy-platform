@@ -4,6 +4,7 @@ import User, { USER_ROLES } from '../models/User.js';
 import MentorProfile from '../models/MentorProfile.js';
 import AuditLog from '../models/AuditLog.js';
 import ApiError from '../utils/ApiError.js';
+import { normalizeIanaTimeZone } from '../utils/timeZone.js';
 import { logAdminAction } from './auditService.js';
 import { createNotification } from './notificationService.js';
 import { getAcademySettings } from './academySettingsService.js';
@@ -159,6 +160,15 @@ function validateApplicationInput(data) {
     }
     if ('timeZone' in availability && typeof availability.timeZone !== 'string') {
       throw new ApiError(400, 'availability.timeZone must be a string.');
+    }
+    if ('timeZone' in availability) {
+      const timeZone = normalizeIanaTimeZone(availability.timeZone);
+      if (timeZone === null) {
+        throw new ApiError(400, 'availability.timeZone must be a valid IANA time zone.', {
+          'availability.timeZone': 'Provide a valid IANA time zone identifier.',
+        });
+      }
+      availability.timeZone = timeZone;
     }
     if ('timeSlots' in availability && !Array.isArray(availability.timeSlots)) {
       throw new ApiError(400, 'availability.timeSlots must be an array.');

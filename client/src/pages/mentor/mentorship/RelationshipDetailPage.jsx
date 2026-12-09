@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as mentorshipService from '../../../services/mentorshipService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
 
 const statusLabels = {
   PENDING: 'Pending',
@@ -180,18 +181,10 @@ export default function MentorRelationshipDetailPage() {
         <article className="relationship-detail-card">
           <div className="relationship-detail-header">
             <div className="relationship-participant-info">
-              {mentee?.profilePhoto ? (
-                <img
-                  className="relationship-detail-avatar"
-                  src={mentee.profilePhoto}
-                  alt=""
-                  loading="lazy"
-                />
-              ) : (
-                <div className="relationship-detail-avatar placeholder" aria-hidden="true">
-                  {mentee?.firstName?.[0]}{mentee?.lastName?.[0]}
-                </div>
-              )}
+              <ProfileAvatar
+                className="relationship-detail-avatar"
+                user={mentee}
+              />
               <div>
                 <h2 className="relationship-participant-name">
                   {mentee?.firstName} {mentee?.lastName}

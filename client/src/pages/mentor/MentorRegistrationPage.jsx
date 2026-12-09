@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import * as mentorApplicationService from '../../services/mentorApplicationService.js';
+import { IANA_TIME_ZONES, normalizeIanaTimeZone } from '../../utils/timeZones.js';
 import './MentorRegistrationPage.css';
 
 const MENTORSHIP_STYLES = [
@@ -175,6 +176,10 @@ export default function MentorRegistrationPage() {
     if (availability.timeZone.length > 80) {
       return { error: 'Time zone must be 80 characters or fewer.' };
     }
+    const timeZone = normalizeIanaTimeZone(availability.timeZone);
+    if (timeZone === null) {
+      return { error: 'Provide a valid IANA time zone, such as Africa/Johannesburg.' };
+    }
 
     const timeSlots = availability.timeSlots.filter((slot) => slot.start || slot.end);
     if (timeSlots.some((slot) => !slot.start || !slot.end)) {
@@ -199,7 +204,7 @@ export default function MentorRegistrationPage() {
         motivation: form.motivation.trim(),
         availability: {
           days: availability.days,
-          timeZone: availability.timeZone.trim(),
+          timeZone,
           timeSlots,
         },
       },
@@ -320,8 +325,7 @@ export default function MentorRegistrationPage() {
       <div className="mentor-registration-shell">
         <header className="mentor-registration-header">
           <Link className="mentor-registration-brand" to="/" aria-label="Mentorship Academy home">
-            <span className="mentor-registration-mark">MA</span>
-            <span>MENTORSHIP ACADEMY</span>
+            <img src="/tma-logo.png" alt="The Mentorship Academy" />
           </Link>
           {!isAuthenticated && <Link className="mentor-registration-login" to="/login" state={{ journey: 'mentor' }}>Sign in</Link>}
         </header>
@@ -458,8 +462,11 @@ export default function MentorRegistrationPage() {
                       ))}
                     </div>
                   </fieldset>
-                  <Field id="mentor-time-zone" label="Time zone" hint="Optional, for example Africa/Johannesburg.">
-                    <input id="mentor-time-zone" maxLength={80} value={availability.timeZone} onChange={(event) => setAvailability((current) => ({ ...current, timeZone: event.target.value }))} />
+                  <Field id="mentor-time-zone" label="Time zone" hint="Optional. Choose a valid IANA time zone, for example Africa/Johannesburg.">
+                    <input id="mentor-time-zone" list="mentor-time-zone-options" maxLength={80} value={availability.timeZone} onChange={(event) => setAvailability((current) => ({ ...current, timeZone: event.target.value }))} />
+                    <datalist id="mentor-time-zone-options">
+                      {IANA_TIME_ZONES.map((timeZone) => <option key={timeZone} value={timeZone} />)}
+                    </datalist>
                   </Field>
                   <div className="mentor-registration-slots">
                     <div className="mentor-registration-slots-heading">

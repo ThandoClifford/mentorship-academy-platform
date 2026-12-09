@@ -1,6 +1,7 @@
 import MenteeProfile from '../models/MenteeProfile.js';
 import MentorProfile from '../models/MentorProfile.js';
 import ApiError from '../utils/ApiError.js';
+import { normalizeIanaTimeZone } from '../utils/timeZone.js';
 
 const menteeCompletionFields = [
   'bio',
@@ -105,7 +106,7 @@ function validateStringArrays(update, fields) {
   }
 }
 
-function validateAvailability(update) {
+function validateAvailability(update, { validateTimeZone = false } = {}) {
   if (!('availability' in update)) return;
   const availability = update.availability;
 
@@ -135,6 +136,16 @@ function validateAvailability(update) {
 
   if ('timeZone' in availability && typeof availability.timeZone !== 'string') {
     throw new ApiError(400, 'availability.timeZone must be a string.');
+  }
+
+  if (validateTimeZone && 'timeZone' in availability) {
+    const timeZone = normalizeIanaTimeZone(availability.timeZone);
+    if (timeZone === null) {
+      throw new ApiError(400, 'availability.timeZone must be a valid IANA time zone.', {
+        'availability.timeZone': 'Provide a valid IANA time zone identifier.',
+      });
+    }
+    availability.timeZone = timeZone;
   }
 
   if ('timeSlots' in availability) {
@@ -169,7 +180,7 @@ function validateAvailability(update) {
   }
 }
 
-function sanitizeUpdate(payload, allowedFields, stringFields, arrayFields) {
+function sanitizeUpdate(payload, allowedFields, stringFields, arrayFields, options) {
   if (!isPlainObject(payload)) {
     throw new ApiError(400, 'Profile information must be a JSON object.');
   }
@@ -191,10 +202,14 @@ function sanitizeUpdate(payload, allowedFields, stringFields, arrayFields) {
     }
   }
 
-  validateStringArrays(payload, arrayFields);
-  validateAvailability(payload);
+  const update = { ...payload };
+  if (isPlainObject(payload.availability)) {
+    update.availability = { ...payload.availability };
+  }
+  validateStringArrays(update, arrayFields);
+  validateAvailability(update, options);
 
-  return { ...payload };
+  return update;
 }
 
 function getAvailabilityCompletion(value) {
@@ -268,6 +283,23 @@ export async function saveMenteeProfile(userId, payload) {
   ).lean();
 }
 
+function saveProfilePhoto(ProfileModel, userId, profilePhoto) {
+  return ProfileModel.findOneAndUpdate(
+    { user: userId },
+    { $set: { profilePhoto }, $setOnInsert: { user: userId } },
+    {
+      new: true,
+      upsert: true,
+      runValidators: true,
+      setDefaultsOnInsert: true,
+    },
+  ).lean();
+}
+
+export function saveMenteeProfilePhoto(userId, profilePhoto) {
+  return saveProfilePhoto(MenteeProfile, userId, profilePhoto);
+}
+
 export async function getMenteeCompletion(userId) {
   const profile = await getMenteeProfile(userId);
   return calculateCompletion(profile, menteeCompletionFields);
@@ -283,6 +315,7 @@ export async function saveMentorProfile(userId, payload) {
     mentorEditableFields,
     mentorStringFields,
     mentorArrayFields,
+    { validateTimeZone: true },
   );
 
   if (
@@ -306,6 +339,10 @@ export async function saveMentorProfile(userId, payload) {
       setDefaultsOnInsert: true,
     },
   ).lean();
+}
+
+export function saveMentorProfilePhoto(userId, profilePhoto) {
+  return saveProfilePhoto(MentorProfile, userId, profilePhoto);
 }
 
 export async function getMentorCompletion(userId) {

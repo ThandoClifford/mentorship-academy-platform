@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as mentorshipService from '../../../services/mentorshipService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
 
 const statusLabels = {
   PENDING: 'Pending',
@@ -57,18 +58,7 @@ function RelationshipCard({
     <article className="relationship-card">
       <div className="relationship-card-header">
         <div className="relationship-mentee-info">
-          {mentee?.profilePhoto ? (
-            <img
-              className="relationship-avatar"
-              src={mentee.profilePhoto}
-              alt=""
-              loading="lazy"
-            />
-          ) : (
-            <div className="relationship-avatar placeholder" aria-hidden="true">
-              {mentee?.firstName?.[0]}{mentee?.lastName?.[0]}
-            </div>
-          )}
+          <ProfileAvatar className="relationship-avatar" user={mentee} />
           <div>
             <h3 className="relationship-mentee-name">
               {mentee?.firstName} {mentee?.lastName}
@@ -339,9 +329,10 @@ export default function MyRelationshipsPage({ pageTitle = 'My Relationships' }) 
                 <article className="relationship-card" key={request.id}>
                   <div className="relationship-card-header">
                     <div className="relationship-mentee-info">
-                      <div className="relationship-avatar placeholder" aria-hidden="true">
-                        {request.mentee?.firstName?.[0]}{request.mentee?.lastName?.[0]}
-                      </div>
+                      <ProfileAvatar
+                        className="relationship-avatar"
+                        user={request.mentee}
+                      />
                       <div>
                         <h3 className="relationship-mentee-name">
                           {request.mentee?.firstName} {request.mentee?.lastName}

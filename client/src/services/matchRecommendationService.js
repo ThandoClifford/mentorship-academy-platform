@@ -39,3 +39,9 @@ export async function adjustCohortRecommendation(cohortId, recommendationId, adj
     adjustment,
   ));
 }
+
+export async function reanalyzeCohortRecommendation(cohortId, recommendationId) {
+  return getData(await api.post(
+    `/admin/cohorts/${cohortId}/recommendations/${recommendationId}/reanalyze`,
+  ));
+}

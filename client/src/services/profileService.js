@@ -20,12 +20,26 @@ async function getData(path) {
   return response.data;
 }
 
+async function uploadProfilePhoto(path, file, onUploadProgress) {
+  const formData = new FormData();
+  formData.append('profilePhoto', file);
+  const response = await api.post(path, formData, {
+    timeout: 60000,
+    onUploadProgress,
+  });
+  return response.data.profilePhoto;
+}
+
 export function getMenteeProfile() {
   return getProfile('/mentee/profile');
 }
 
 export function updateMenteeProfile(profile) {
   return updateProfile('/mentee/profile', profile);
+}
+
+export function uploadMenteeProfilePhoto(file, onUploadProgress) {
+  return uploadProfilePhoto('/mentee/profile/photo', file, onUploadProgress);
 }
 
 export function getMenteeProfileCompletion() {
@@ -38,6 +52,10 @@ export function getMentorProfile() {
 
 export function updateMentorProfile(profile) {
   return updateProfile('/mentor/profile', profile);
+}
+
+export function uploadMentorProfilePhoto(file, onUploadProgress) {
+  return uploadProfilePhoto('/mentor/profile/photo', file, onUploadProgress);
 }
 
 export function getMentorProfileCompletion() {

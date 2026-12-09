@@ -7,8 +7,15 @@ import Appointment, {
 } from '../models/Appointment.js';
 import MentorshipRelationship from '../models/MentorshipRelationship.js';
 import MentorProfile from '../models/MentorProfile.js';
+import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 import { createNotification } from './notificationService.js';
+import {
+  cancelTeamsCalendarEvent,
+  createTeamsCalendarEvent,
+  getMicrosoftOrganizerUserId,
+  MicrosoftGraphCalendarError,
+} from './microsoftGraphCalendarService.js';
 
 const BOOKABLE_RELATIONSHIP_STATUSES = ['ACTIVE'];
 const CANCELLABLE_STATUSES = ['REQUESTED', 'CONFIRMED'];
@@ -16,6 +23,7 @@ const RESCHEDULABLE_STATUSES = ['REQUESTED', 'CONFIRMED'];
 const MIN_DURATION_MINUTES = 15;
 const MAX_DURATION_MINUTES = 180;
 const DEFAULT_DURATION_MINUTES = 60;
+const CALENDAR_RETRY_LEASE_MS = 5 * 60 * 1000;
 
 function toSafeUser(user) {
   if (!user) return null;
@@ -139,10 +147,13 @@ function normalizeMeeting(payload) {
   }
 
   if (meetingType === 'VIRTUAL') {
-    if (!meetingLink) {
+    if (!meetingLink && meetingProvider !== 'TEAMS') {
       throw new ApiError(400, 'A meeting link is required for virtual appointments.', {
         meetingLink: 'Provide a meeting link for virtual appointments.',
       });
+    }
+    if (!meetingLink && meetingProvider === 'TEAMS') {
+      return { meetingType, meetingProvider, meetingLink: '', location: '' };
     }
     let url;
     try {
@@ -168,7 +179,7 @@ function normalizeMeeting(payload) {
   return {
     meetingType,
     meetingProvider: meetingType === 'VIRTUAL' ? meetingProvider : 'NONE',
-    meetingLink: meetingType === 'VIRTUAL' ? meetingLink : '',
+    meetingLink: meetingType === 'VIRTUAL' && meetingProvider !== 'TEAMS' ? meetingLink : '',
     location: meetingType === 'IN_PERSON' ? location : '',
   };
 }
@@ -351,6 +362,150 @@ async function notifyAppointment(appointment, { recipient, type, title, message 
   });
 }
 
+function isTeamsAppointment(appointment) {
+  return appointment?.meetingType === 'VIRTUAL' && appointment?.meetingProvider === 'TEAMS';
+}
+
+function getSafeCalendarErrorCode(error) {
+  return error instanceof MicrosoftGraphCalendarError
+    ? error.code
+    : 'MICROSOFT_GRAPH_REQUEST_FAILED';
+}
+
+async function syncConfirmedTeamsAppointment(appointmentId) {
+  const appointment = await Appointment.findById(appointmentId);
+  if (!appointment || appointment.status !== 'CONFIRMED' || !isTeamsAppointment(appointment)) {
+    return appointment;
+  }
+  if (appointment.calendarIntegration?.graphEventId) return appointment;
+
+  const retryBefore = new Date(Date.now() - CALENDAR_RETRY_LEASE_MS);
+  const claim = await Appointment.findOneAndUpdate(
+    {
+      _id: appointmentId,
+      status: 'CONFIRMED',
+      meetingType: 'VIRTUAL',
+      meetingProvider: 'TEAMS',
+      'calendarIntegration.graphEventId': { $in: ['', null] },
+      $or: [
+        { 'calendarIntegration.syncStatus': { $in: ['PENDING', 'FAILED'] } },
+        {
+          'calendarIntegration.syncStatus': 'SYNCING',
+          'calendarIntegration.lastAttemptedAt': { $lt: retryBefore },
+        },
+      ],
+    },
+    {
+      $set: {
+        'calendarIntegration.syncStatus': 'SYNCING',
+        'calendarIntegration.lastAttemptedAt': new Date(),
+        'calendarIntegration.lastErrorCode': '',
+      },
+    },
+    { new: true },
+  );
+  if (!claim) return Appointment.findById(appointmentId);
+
+  try {
+    const [mentor, mentee] = await Promise.all([
+      User.findById(claim.mentor).select('email').lean(),
+      User.findById(claim.mentee).select('email').lean(),
+    ]);
+    if (!mentor || !mentee) {
+      throw new MicrosoftGraphCalendarError('APPOINTMENT_ATTENDEE_UNAVAILABLE');
+    }
+    const event = await createTeamsCalendarEvent({ appointment: claim, mentor, mentee });
+    await Appointment.updateOne(
+      { _id: appointmentId, 'calendarIntegration.syncStatus': 'SYNCING' },
+      {
+        $set: {
+          meetingLink: event.joinUrl,
+          'calendarIntegration.graphEventId': event.eventId,
+          'calendarIntegration.teamsMeetingId': event.meetingId,
+          'calendarIntegration.organizerUserId': event.organizerUserId,
+          'calendarIntegration.syncStatus': 'SYNCED',
+          'calendarIntegration.lastSyncedAt': new Date(),
+          'calendarIntegration.lastErrorCode': '',
+        },
+      },
+    );
+    const syncedAppointment = await Appointment.findById(appointmentId);
+    if (syncedAppointment && ['CANCELLED', 'RESCHEDULED'].includes(syncedAppointment.status)) {
+      await cancelTeamsEventForAppointment(appointmentId);
+    }
+    return syncedAppointment;
+  } catch (error) {
+    await Appointment.updateOne(
+      { _id: appointmentId, 'calendarIntegration.syncStatus': 'SYNCING' },
+      {
+        $set: {
+          'calendarIntegration.syncStatus': 'FAILED',
+          'calendarIntegration.lastErrorCode': getSafeCalendarErrorCode(error),
+        },
+      },
+    );
+    return Appointment.findById(appointmentId);
+  }
+}
+
+async function cancelTeamsEventForAppointment(appointmentId) {
+  const appointment = await Appointment.findById(appointmentId);
+  const integration = appointment?.calendarIntegration;
+  if (!integration?.graphEventId || integration.syncStatus === 'CANCELLED') return appointment;
+
+  const retryBefore = new Date(Date.now() - CALENDAR_RETRY_LEASE_MS);
+  const claim = await Appointment.findOneAndUpdate(
+    {
+      _id: appointmentId,
+      'calendarIntegration.graphEventId': integration.graphEventId,
+      $or: [
+        { 'calendarIntegration.syncStatus': { $in: ['SYNCED', 'CANCEL_PENDING', 'CANCEL_FAILED'] } },
+        {
+          'calendarIntegration.syncStatus': 'CANCELING',
+          'calendarIntegration.lastAttemptedAt': { $lt: retryBefore },
+        },
+      ],
+    },
+    {
+      $set: {
+        'calendarIntegration.syncStatus': 'CANCELING',
+        'calendarIntegration.lastAttemptedAt': new Date(),
+        'calendarIntegration.lastErrorCode': '',
+      },
+    },
+    { new: true },
+  );
+  if (!claim) return Appointment.findById(appointmentId);
+
+  try {
+    await cancelTeamsCalendarEvent({
+      eventId: claim.calendarIntegration.graphEventId,
+      organizerUserId: claim.calendarIntegration.organizerUserId || getMicrosoftOrganizerUserId(),
+    });
+    await Appointment.updateOne(
+      { _id: appointmentId, 'calendarIntegration.syncStatus': 'CANCELING' },
+      {
+        $set: {
+          'calendarIntegration.syncStatus': 'CANCELLED',
+          'calendarIntegration.lastSyncedAt': new Date(),
+          'calendarIntegration.lastErrorCode': '',
+        },
+      },
+    );
+  } catch (error) {
+    await Appointment.updateOne(
+      { _id: appointmentId, 'calendarIntegration.syncStatus': 'CANCELING' },
+      {
+        $set: {
+          'calendarIntegration.syncStatus': 'CANCEL_FAILED',
+          'calendarIntegration.lastErrorCode': getSafeCalendarErrorCode(error),
+        },
+      },
+    );
+  }
+  return Appointment.findById(appointmentId);
+}
+
 function formatAppointmentWindow(appointment) {
   return new Date(appointment.scheduledStart).toISOString();
 }
@@ -495,9 +650,19 @@ export async function getRelationshipAppointment(userId, relationshipId, appoint
 }
 
 export async function confirmAppointment(mentorId, relationshipId, appointmentId) {
-  const { appointment } = await getAppointmentForParticipant(mentorId, relationshipId, appointmentId, { role: 'MENTOR' });
+  let { appointment } = await getAppointmentForParticipant(mentorId, relationshipId, appointmentId, { role: 'MENTOR' });
 
   if (appointment.status !== 'REQUESTED') {
+    if (appointment.status === 'CONFIRMED' && isTeamsAppointment(appointment)) {
+      appointment = await syncConfirmedTeamsAppointment(appointment._id) || appointment;
+      await appointment.populate([
+        { path: 'mentee', select: 'firstName lastName email role' },
+        { path: 'mentor', select: 'firstName lastName email role' },
+        { path: 'createdBy', select: 'firstName lastName email role' },
+        { path: 'updatedBy', select: 'firstName lastName email role' },
+      ]);
+      return toSafeAppointment(appointment);
+    }
     throw new ApiError(400, `Cannot confirm an appointment with status ${appointment.status}.`, {
       status: 'Only requested appointments can be confirmed.',
     });
@@ -512,10 +677,41 @@ export async function confirmAppointment(mentorId, relationshipId, appointmentId
     excludeAppointmentId: appointment._id,
   });
 
-  appointment.status = 'CONFIRMED';
-  appointment.confirmedAt = new Date();
-  appointment.updatedBy = mentorId;
-  await appointment.save();
+  const confirmationUpdate = {
+    status: 'CONFIRMED',
+    confirmedAt: new Date(),
+    updatedBy: mentorId,
+  };
+  if (isTeamsAppointment(appointment)) {
+    confirmationUpdate['calendarIntegration.syncStatus'] = 'PENDING';
+    confirmationUpdate['calendarIntegration.lastErrorCode'] = '';
+  }
+  const confirmedAppointment = await Appointment.findOneAndUpdate(
+    { _id: appointment._id, status: 'REQUESTED' },
+    { $set: confirmationUpdate },
+    { new: true, runValidators: true },
+  );
+  if (!confirmedAppointment) {
+    const currentAppointment = await Appointment.findById(appointment._id);
+    if (currentAppointment?.status === 'CONFIRMED' && isTeamsAppointment(currentAppointment)) {
+      appointment = await syncConfirmedTeamsAppointment(currentAppointment._id) || currentAppointment;
+      await appointment.populate([
+        { path: 'mentee', select: 'firstName lastName email role' },
+        { path: 'mentor', select: 'firstName lastName email role' },
+        { path: 'createdBy', select: 'firstName lastName email role' },
+        { path: 'updatedBy', select: 'firstName lastName email role' },
+      ]);
+      return toSafeAppointment(appointment);
+    }
+    throw new ApiError(400, `Cannot confirm an appointment with status ${currentAppointment?.status || 'UNKNOWN'}.`, {
+      status: 'Only requested appointments can be confirmed.',
+    });
+  }
+  appointment = confirmedAppointment;
+
+  if (isTeamsAppointment(appointment)) {
+    appointment = await syncConfirmedTeamsAppointment(appointment._id) || appointment;
+  }
 
   await appointment.populate([
     { path: 'mentee', select: 'firstName lastName email role' },
@@ -539,6 +735,27 @@ export async function cancelAppointment(userId, relationshipId, appointmentId, p
   const role = getAppointmentParticipantRole(appointment, userId);
   if (!role) {
     throw new ApiError(403, 'You are not authorized to cancel this appointment.');
+  }
+
+  const integrationStatus = appointment.calendarIntegration?.syncStatus;
+  const canRetryCalendarCancellation = ['CANCEL_PENDING', 'CANCEL_FAILED', 'CANCELING'].includes(integrationStatus);
+  if (
+    ['CANCELLED', 'RESCHEDULED'].includes(appointment.status)
+    && appointment.calendarIntegration?.graphEventId
+    && canRetryCalendarCancellation
+    && (appointment.status === 'RESCHEDULED' || String(appointment.cancelledBy) === String(userId))
+  ) {
+    const retried = await cancelTeamsEventForAppointment(appointment._id);
+    if (retried) {
+      await retried.populate([
+        { path: 'mentee', select: 'firstName lastName email role' },
+        { path: 'mentor', select: 'firstName lastName email role' },
+        { path: 'createdBy', select: 'firstName lastName email role' },
+        { path: 'updatedBy', select: 'firstName lastName email role' },
+        { path: 'cancelledBy', select: 'firstName lastName email role' },
+      ]);
+      return toSafeAppointment(retried);
+    }
   }
 
   if (!CANCELLABLE_STATUSES.includes(appointment.status)) {
@@ -569,7 +786,10 @@ export async function cancelAppointment(userId, relationshipId, appointmentId, p
   appointment.updatedBy = userId;
   await appointment.save();
 
-  await appointment.populate([
+  await cancelTeamsEventForAppointment(appointment._id);
+  const updatedAppointment = await Appointment.findById(appointment._id);
+
+  await updatedAppointment.populate([
     { path: 'mentee', select: 'firstName lastName email role' },
     { path: 'mentor', select: 'firstName lastName email role' },
     { path: 'createdBy', select: 'firstName lastName email role' },
@@ -577,15 +797,15 @@ export async function cancelAppointment(userId, relationshipId, appointmentId, p
     { path: 'cancelledBy', select: 'firstName lastName email role' },
   ]);
 
-  const recipient = role === 'MENTEE' ? appointment.mentor._id || appointment.mentor : appointment.mentee._id || appointment.mentee;
-  await notifyAppointment(appointment, {
+  const recipient = role === 'MENTEE' ? updatedAppointment.mentor._id || updatedAppointment.mentor : updatedAppointment.mentee._id || updatedAppointment.mentee;
+  await notifyAppointment(updatedAppointment, {
     recipient,
     type: 'APPOINTMENT_CANCELLED',
     title: 'Appointment cancelled',
-    message: `The appointment "${appointment.title}" was cancelled.`,
+    message: `The appointment "${updatedAppointment.title}" was cancelled.`,
   });
 
-  return toSafeAppointment(appointment);
+  return toSafeAppointment(updatedAppointment);
 }
 
 export async function completeAppointment(userId, relationshipId, appointmentId) {
@@ -774,6 +994,8 @@ export async function rescheduleAppointment(userId, relationshipId, appointmentI
   } finally {
     await session.endSession();
   }
+
+    await cancelTeamsEventForAppointment(appointment._id);
 
   await replacement.populate([
     { path: 'mentee', select: 'firstName lastName email role' },

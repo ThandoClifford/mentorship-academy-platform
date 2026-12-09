@@ -23,6 +23,17 @@ Set `MONGO_URI` to connect to a MongoDB instance and provide a random
 `JWT_SECRET` of at least 32 characters. `JWT_EXPIRES_IN` controls token
 expiration (for example, `1d`).
 
+## Microsoft Teams appointments
+
+To create Teams meetings for confirmed virtual appointments, configure the
+server-only `MICROSOFT_TENANT_ID`, `MICROSOFT_CLIENT_ID`,
+`MICROSOFT_CLIENT_SECRET`, and `MICROSOFT_ORGANIZER_USER_ID` values in `.env`.
+The Entra application requires the Microsoft Graph application permission
+`Calendars.ReadWrite` with tenant admin consent. The configured organizer must
+have a provisioned Exchange Online mailbox with Teams meetings enabled.
+Without this configuration, appointments remain confirmed and calendar sync is
+recorded as failed; no Microsoft credentials are returned by the API.
+
 ## Run in development
 
 Run both the client and API:

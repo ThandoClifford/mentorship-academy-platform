@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as mentorshipService from '../../../services/mentorshipService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
 
 const statusLabels = {
   PENDING: 'Pending',
@@ -161,18 +162,7 @@ export default function MenteeRelationshipDetailPage() {
         <article className="relationship-detail-card">
           <div className="relationship-detail-header">
             <div className="relationship-participant-info">
-              {mentor?.profilePhoto ? (
-                <img
-                  className="relationship-detail-avatar"
-                  src={mentor.profilePhoto}
-                  alt=""
-                  loading="lazy"
-                />
-              ) : (
-                <div className="relationship-detail-avatar placeholder" aria-hidden="true">
-                  {mentor?.firstName?.[0]}{mentor?.lastName?.[0]}
-                </div>
-              )}
+              <ProfileAvatar className="relationship-detail-avatar" user={mentor} />
               <div>
                 <h2 className="relationship-participant-name">
                   {mentor?.firstName} {mentor?.lastName}
@@ -240,12 +230,21 @@ export default function MenteeRelationshipDetailPage() {
                 Open Messages
               </Link>
             )}
-            <Link
-              className="button button-secondary"
-              to={`/mentee/mentorship/relationships/${relationship.id}/appointments`}
-            >
-              {relationship.status === 'ACTIVE' ? 'Schedule Appointment' : 'View Appointments'}
-            </Link>
+            {status === 'ACTIVE' ? (
+              <Link
+                className="button button-primary"
+                to={`/mentee/mentorship/relationships/${relationship.id}/appointments`}
+              >
+                Make an Appointment
+              </Link>
+            ) : (
+              <Link
+                className="button button-secondary"
+                to={`/mentee/mentorship/relationships/${relationship.id}/appointments`}
+              >
+                View Appointments
+              </Link>
+            )}
             {canComplete && (
               <button
                 className="button button-secondary"
@@ -267,6 +266,11 @@ export default function MenteeRelationshipDetailPage() {
               </button>
             )}
           </div>
+          {status === 'ACCEPTED' && (
+            <p className="mentorship-message" role="status">
+              This relationship must become active before appointments can be scheduled.
+            </p>
+          )}
         </article>
 
         <aside className="relationship-status-guide">

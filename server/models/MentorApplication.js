@@ -69,7 +69,10 @@ const mentorApplicationSchema = new mongoose.Schema(
     },
     languages: createStringArrayField({ maxItems: 30, maxLength: 80 }),
     availability: {
-      type: new mongoose.Schema(createAvailabilitySchema(), { _id: false }),
+      type: new mongoose.Schema(
+        createAvailabilitySchema({ validateTimeZone: true }),
+        { _id: false },
+      ),
       default: () => ({}),
     },
     motivation: {

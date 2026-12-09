@@ -8,6 +8,7 @@ import MentorProfile from '../models/MentorProfile.js';
 import MentorshipRelationship from '../models/MentorshipRelationship.js';
 import Notification from '../models/Notification.js';
 import User, { USER_ROLES } from '../models/User.js';
+import { setMicrosoftGraphClientFactoryForTests } from '../services/microsoftGraphCalendarService.js';
 import {
   cancelAppointment,
   completeAppointment,
@@ -18,6 +19,12 @@ import {
 } from '../services/appointmentService.js';
 
 let connected = false;
+const originalMicrosoftEnvironment = {
+  MICROSOFT_TENANT_ID: process.env.MICROSOFT_TENANT_ID,
+  MICROSOFT_CLIENT_ID: process.env.MICROSOFT_CLIENT_ID,
+  MICROSOFT_CLIENT_SECRET: process.env.MICROSOFT_CLIENT_SECRET,
+  MICROSOFT_ORGANIZER_USER_ID: process.env.MICROSOFT_ORGANIZER_USER_ID,
+};
 
 function assertApiErrorStatus(statusCode) {
   return (error) => error?.statusCode === statusCode;
@@ -101,10 +108,71 @@ before(async () => {
 });
 
 after(async () => {
+  setMicrosoftGraphClientFactoryForTests(null);
+  for (const [key, value] of Object.entries(originalMicrosoftEnvironment)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   if (!connected) return;
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
 });
+
+function configureMockGraph(onPost) {
+  process.env.MICROSOFT_TENANT_ID = 'test-tenant';
+  process.env.MICROSOFT_CLIENT_ID = 'test-client';
+  process.env.MICROSOFT_CLIENT_SECRET = 'test-secret';
+  process.env.MICROSOFT_ORGANIZER_USER_ID = 'organizer@example.test';
+  const calls = [];
+  setMicrosoftGraphClientFactoryForTests(() => ({
+    api(path) {
+      return {
+        async post(body) {
+          calls.push({ path, body });
+          return onPost(path, body, calls.length);
+        },
+      };
+    },
+  }));
+  return calls;
+}
+
+async function createTeamsAppointment(key, day = 'MONDAY') {
+  const mentee = await createUser(`teams-mentee-${key}`, USER_ROLES.MENTEE);
+  const mentor = await createUser(`teams-mentor-${key}`, USER_ROLES.MENTOR);
+  await MentorProfile.create({
+    user: mentor._id,
+    status: 'APPROVED',
+    availability: {
+      days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
+      timeZone: 'Africa/Johannesburg',
+      timeSlots: [{ start: '09:00', end: '17:00' }],
+    },
+  });
+  const relationship = await createRelationship({ mentee, mentor, status: 'ACTIVE' });
+  const start = nextWeekdayAt(day, 10, 0, 'Africa/Johannesburg');
+  const appointment = await createAppointmentRequest(mentee._id, relationship._id, {
+    title: 'Teams session',
+    description: 'This profile data must not be sent to the calendar.',
+    scheduledStart: start.toISOString(),
+    scheduledEnd: new Date(start.getTime() + 60 * 60000).toISOString(),
+    durationMinutes: 60,
+    timezone: 'Africa/Johannesburg',
+    meetingType: 'VIRTUAL',
+    meetingProvider: 'TEAMS',
+  });
+  return { mentee, mentor, relationship, appointment, start };
+}
+
+function graphEvent(eventId) {
+  return {
+    id: eventId,
+    onlineMeeting: {
+      id: `teams-${eventId}`,
+      joinUrl: `https://teams.microsoft.com/l/meetup-join/${eventId}`,
+    },
+  };
+}
 
 test('mentee can request appointment for ACTIVE assigned relationship and mentor is notified', async () => {
   const mentee = await createUser('mentee1', USER_ROLES.MENTEE);
@@ -303,6 +371,202 @@ test('mentee cannot complete a confirmed appointment', async () => {
   const persisted = await Appointment.findById(appointment.id).lean();
   assert.equal(persisted.status, 'CONFIRMED');
 });
+
+  test('Teams confirmation persists event details, keeps secrets private, and is idempotent', async () => {
+    const calls = configureMockGraph(async (path) => {
+      assert.match(path, /\/calendar\/events$/);
+      return graphEvent('teams-event-success');
+    });
+    const { mentee, mentor, relationship, appointment } = await createTeamsAppointment('success');
+    assert.equal(appointment.meetingLink, '');
+
+    const confirmed = await confirmAppointment(mentor._id, relationship._id, appointment.id);
+    assert.equal(confirmed.status, 'CONFIRMED');
+    assert.equal(confirmed.meetingLink, 'https://teams.microsoft.com/l/meetup-join/teams-event-success');
+    assert.equal(Object.hasOwn(confirmed, 'calendarIntegration'), false);
+    assert.equal(JSON.stringify(confirmed).includes('test-secret'), false);
+
+    const persisted = await Appointment.findById(appointment.id).lean();
+    assert.equal(persisted.calendarIntegration.graphEventId, 'teams-event-success');
+    assert.equal(persisted.calendarIntegration.teamsMeetingId, 'teams-teams-event-success');
+    assert.equal(persisted.calendarIntegration.organizerUserId, 'organizer@example.test');
+    assert.equal(persisted.calendarIntegration.syncStatus, 'SYNCED');
+    assert.equal(persisted.meetingLink, confirmed.meetingLink);
+
+    const repeated = await confirmAppointment(mentor._id, relationship._id, appointment.id);
+    assert.equal(repeated.meetingLink, confirmed.meetingLink);
+    assert.equal(calls.length, 1);
+    assert.equal(await Notification.countDocuments({ recipient: mentee._id, type: 'APPOINTMENT_CONFIRMED' }), 1);
+  });
+
+  test('concurrent Teams confirmations create one calendar event', async () => {
+    const calls = configureMockGraph(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return graphEvent('teams-event-concurrent');
+    });
+    const { mentee, mentor, relationship, appointment } = await createTeamsAppointment('concurrent');
+
+    const results = await Promise.all([
+      confirmAppointment(mentor._id, relationship._id, appointment.id),
+      confirmAppointment(mentor._id, relationship._id, appointment.id),
+    ]);
+
+    assert.deepEqual(results.map((result) => result.status), ['CONFIRMED', 'CONFIRMED']);
+    assert.equal(calls.filter((call) => call.path.endsWith('/calendar/events')).length, 1);
+    assert.equal(await Notification.countDocuments({ recipient: mentee._id, type: 'APPOINTMENT_CONFIRMED' }), 1);
+  });
+
+  test('a failed Teams event creation falls back to confirmed appointment and retries safely', async () => {
+    let createAttempts = 0;
+    const calls = configureMockGraph(async () => {
+      createAttempts += 1;
+      if (createAttempts === 1) {
+        throw Object.assign(new Error('private Graph error body'), { statusCode: 503 });
+      }
+      return graphEvent('teams-event-retried');
+    });
+    const { mentor, relationship, appointment } = await createTeamsAppointment('retry');
+
+    const firstResult = await confirmAppointment(mentor._id, relationship._id, appointment.id);
+    assert.equal(firstResult.status, 'CONFIRMED');
+    assert.equal(firstResult.meetingLink, '');
+    let persisted = await Appointment.findById(appointment.id).lean();
+    assert.equal(persisted.calendarIntegration.syncStatus, 'FAILED');
+    assert.equal(persisted.calendarIntegration.lastErrorCode, 'MICROSOFT_GRAPH_UNAVAILABLE');
+    assert.equal(JSON.stringify(persisted).includes('private Graph error body'), false);
+
+    const retriedResult = await confirmAppointment(mentor._id, relationship._id, appointment.id);
+    assert.equal(retriedResult.meetingLink, 'https://teams.microsoft.com/l/meetup-join/teams-event-retried');
+    persisted = await Appointment.findById(appointment.id).lean();
+    assert.equal(persisted.calendarIntegration.syncStatus, 'SYNCED');
+    assert.equal(calls.filter((call) => call.path.endsWith('/calendar/events')).length, 2);
+  });
+
+  test('missing Microsoft configuration leaves appointment confirmed and records safe failure', async () => {
+    const original = Object.fromEntries(
+      ['MICROSOFT_TENANT_ID', 'MICROSOFT_CLIENT_ID', 'MICROSOFT_CLIENT_SECRET', 'MICROSOFT_ORGANIZER_USER_ID']
+        .map((key) => [key, process.env[key]]),
+    );
+    const { mentor, relationship, appointment } = await createTeamsAppointment('unconfigured');
+    for (const key of Object.keys(original)) delete process.env[key];
+
+    try {
+      const result = await confirmAppointment(mentor._id, relationship._id, appointment.id);
+      assert.equal(result.status, 'CONFIRMED');
+      assert.equal(result.meetingLink, '');
+      const persisted = await Appointment.findById(appointment.id).lean();
+      assert.equal(persisted.calendarIntegration.syncStatus, 'FAILED');
+      assert.equal(persisted.calendarIntegration.lastErrorCode, 'MICROSOFT_GRAPH_NOT_CONFIGURED');
+      assert.equal(JSON.stringify(result).includes('MICROSOFT_GRAPH_NOT_CONFIGURED'), false);
+    } finally {
+      for (const [key, value] of Object.entries(original)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test('non-Teams confirmation does not call Microsoft Graph', async () => {
+    let graphCalls = 0;
+    configureMockGraph(async () => {
+      graphCalls += 1;
+      return graphEvent('unexpected');
+    });
+    const mentee = await createUser('non-teams-mentee', USER_ROLES.MENTEE);
+    const mentor = await createUser('non-teams-mentor', USER_ROLES.MENTOR);
+    await MentorProfile.create({
+      user: mentor._id,
+      status: 'APPROVED',
+      availability: {
+        days: ['MONDAY'],
+        timeZone: 'Africa/Johannesburg',
+        timeSlots: [{ start: '09:00', end: '12:00' }],
+      },
+    });
+    const relationship = await createRelationship({ mentee, mentor, status: 'ACTIVE' });
+    const start = nextWeekdayAt('MONDAY', 10, 0, 'Africa/Johannesburg');
+    const appointment = await createAppointmentRequest(mentee._id, relationship._id, {
+      title: 'Non-Teams session',
+      scheduledStart: start.toISOString(),
+      scheduledEnd: new Date(start.getTime() + 30 * 60000).toISOString(),
+      durationMinutes: 30,
+      meetingType: 'VIRTUAL',
+      meetingProvider: 'ZOOM',
+      meetingLink: 'https://zoom.us/j/123456789',
+    });
+
+    await confirmAppointment(mentor._id, relationship._id, appointment.id);
+    assert.equal(graphCalls, 0);
+  });
+
+  test('cancellation is retryable and cancellation without a synced event skips Graph', async () => {
+    let cancellationAttempts = 0;
+    const calls = configureMockGraph(async (path) => {
+      if (path.endsWith('/calendar/events')) return graphEvent('teams-event-cancel');
+      cancellationAttempts += 1;
+      if (cancellationAttempts === 1) {
+        throw Object.assign(new Error('private cancellation error'), { statusCode: 503 });
+      }
+      return undefined;
+    });
+    const { mentee, mentor, relationship, appointment } = await createTeamsAppointment('cancel');
+    await confirmAppointment(mentor._id, relationship._id, appointment.id);
+
+    const cancelled = await cancelAppointment(mentee._id, relationship._id, appointment.id, {
+      cancellationReason: 'Schedule conflict',
+    });
+    assert.equal(cancelled.status, 'CANCELLED');
+    let persisted = await Appointment.findById(appointment.id).lean();
+    assert.equal(persisted.calendarIntegration.syncStatus, 'CANCEL_FAILED');
+
+    const retried = await cancelAppointment(mentee._id, relationship._id, appointment.id, {});
+    assert.equal(retried.status, 'CANCELLED');
+    persisted = await Appointment.findById(appointment.id).lean();
+    assert.equal(persisted.calendarIntegration.syncStatus, 'CANCELLED');
+    assert.equal(calls.filter((call) => call.path.endsWith('/cancel')).length, 2);
+
+    const noEvent = await createTeamsAppointment('cancel-no-event', 'TUESDAY');
+    await cancelAppointment(noEvent.mentee._id, noEvent.relationship._id, noEvent.appointment.id, {
+      cancellationReason: 'No longer needed',
+    });
+    assert.equal(calls.length, 3);
+  });
+
+  test('rescheduling cancels the old Teams event and creates a new event only on replacement confirmation', async () => {
+    let eventNumber = 0;
+    const calls = configureMockGraph(async (path) => {
+      if (path.endsWith('/calendar/events')) {
+        eventNumber += 1;
+        return graphEvent(`teams-event-reschedule-${eventNumber}`);
+      }
+      return undefined;
+    });
+    const { mentee, mentor, relationship, appointment } = await createTeamsAppointment('reschedule');
+    await confirmAppointment(mentor._id, relationship._id, appointment.id);
+
+    const replacement = await rescheduleAppointment(mentee._id, relationship._id, appointment.id, {
+      scheduledStart: nextWeekdayAt('TUESDAY', 11, 0, 'Africa/Johannesburg').toISOString(),
+      durationMinutes: 60,
+    });
+    assert.equal(replacement.status, 'REQUESTED');
+    assert.equal(replacement.meetingLink, '');
+    const old = await Appointment.findById(appointment.id).lean();
+    assert.equal(old.status, 'RESCHEDULED');
+    assert.equal(old.calendarIntegration.syncStatus, 'CANCELLED');
+    assert.equal(String(old.calendarIntegration.graphEventId), 'teams-event-reschedule-1');
+    const replacementRecord = await Appointment.findById(replacement.id).lean();
+    assert.equal(replacementRecord.meetingLink, '');
+    assert.equal(replacementRecord.calendarIntegration.graphEventId, '');
+    assert.equal(replacementRecord.calendarIntegration.syncStatus, 'NOT_REQUIRED');
+    assert.equal(calls.filter((call) => call.path.endsWith('/calendar/events')).length, 1);
+    assert.equal(calls.filter((call) => call.path.endsWith('/cancel')).length, 1);
+
+    const confirmedReplacement = await confirmAppointment(mentor._id, relationship._id, replacement.id);
+    assert.equal(confirmedReplacement.meetingLink, 'https://teams.microsoft.com/l/meetup-join/teams-event-reschedule-2');
+    const finalReplacement = await Appointment.findById(replacement.id).lean();
+    assert.equal(finalReplacement.calendarIntegration.graphEventId, 'teams-event-reschedule-2');
+    assert.equal(calls.filter((call) => call.path.endsWith('/calendar/events')).length, 2);
+  });
 
 test('bookable availability excludes conflicts and past slots', async () => {
   const mentee = await createUser('mentee6', USER_ROLES.MENTEE);

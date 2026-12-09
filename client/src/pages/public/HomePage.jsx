@@ -76,11 +76,7 @@ export default function HomePage() {
             }}
             aria-label="The Mentorship Academy home"
           >
-            <span className="academy-brand-mark">MA</span>
-            <span className="academy-brand-name">
-              <strong>Mentorship</strong>
-              <small>ACADEMY</small>
-            </span>
+            <img className="academy-brand-logo" src="/tma-logo.png" alt="The Mentorship Academy" />
           </a>
           <button
             aria-expanded={navOpen}
@@ -155,45 +151,12 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div
-              className="academy-hero-art"
-              role="img"
-              aria-label="An illustration of a mentor and mentee connected through shared growth"
-            >
-              <div className="academy-art-glow" />
-              <div className="academy-art-orbit academy-art-orbit-one" />
-              <div className="academy-art-orbit academy-art-orbit-two" />
-              <div className="academy-art-spark academy-art-spark-one">✦</div>
-              <div className="academy-art-spark academy-art-spark-two">✦</div>
-              <div className="academy-connection">
-                <div className="academy-person academy-person-mentor">
-                  <svg viewBox="0 0 96 112" role="presentation" aria-hidden="true">
-                    <circle cx="48" cy="33" r="20" />
-                    <path d="M12 108c2-29 16-45 36-45s34 16 36 45" />
-                    <path d="M28 34c0-15 8-24 20-24s20 9 20 24" />
-                  </svg>
-                  <span>Experience</span>
-                </div>
-                <div className="academy-connection-line" aria-hidden="true">
-                  <span>✦</span>
-                </div>
-                <div className="academy-person academy-person-mentee">
-                  <svg viewBox="0 0 96 112" role="presentation" aria-hidden="true">
-                    <circle cx="48" cy="33" r="20" />
-                    <path d="M12 108c2-29 16-45 36-45s34 16 36 45" />
-                    <path d="M27 29c3-14 10-20 21-20 12 0 19 8 21 20" />
-                  </svg>
-                  <span>Ambition</span>
-                </div>
-              </div>
-              <div className="academy-art-caption">
-                <span className="academy-caption-icon" aria-hidden="true">↗</span>
-                <span>
-                  <strong>Grow, together</strong>
-                  <small>One meaningful connection at a time</small>
-                </span>
-              </div>
-              <div className="academy-art-label">A community of women moving forward</div>
+            <div className="academy-hero-art">
+              <img
+                className="academy-hero-image"
+                src="/mentorship-academy-hero.jpg"
+                alt="Mentorship Academy participants celebrating together at an event"
+              />
             </div>
           </div>
           <div className="academy-trust-line">
@@ -202,6 +165,35 @@ export default function HomePage() {
             <span>Real growth.</span>
             <span className="academy-trust-dot" />
             <span>Stronger futures.</span>
+          </div>
+        </section>
+
+        <section className="academy-impact-section" aria-labelledby="mentorship-impact-title">
+          <div className="academy-impact-grid">
+            <figure className="academy-impact-media">
+              <img
+                src="/mentorship-in-action.jpg"
+                alt="Mentorship Academy participants smiling together at a community event"
+                width="1280"
+                height="853"
+              />
+            </figure>
+            <div className="academy-impact-copy">
+              <span className="academy-eyebrow">Mentorship in Action</span>
+              <h2 id="mentorship-impact-title">Mentorship that creates opportunity.</h2>
+              <p>
+                At The Mentorship Academy, meaningful connections help young women gain confidence,
+                build leadership skills, and take bold steps toward their futures.
+              </p>
+              <div className="academy-impact-actions">
+                <button className="academy-primary-action" onClick={handleFindMentor}>
+                  Find a Mentor <span aria-hidden="true">→</span>
+                </button>
+                <button className="academy-secondary-action" onClick={handleApplyClick}>
+                  Become a Mentor
+                </button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -400,14 +392,7 @@ export default function HomePage() {
       <footer>
         <div className="foot">
           <div>
-            <div className="brand" style={{ color: '#fff' }}>
-              <div className="logo" style={{ width: 34, height: 34, fontSize: 16 }}>
-                MA
-              </div>
-              <small style={{ display: 'block', color: '#a18a96', fontSize: 9 }}>
-                MENTORSHIP &middot; ACADEMY
-              </small>
-            </div>
+            <img className="home-footer-logo" src="/tma-logo.png" alt="The Mentorship Academy" />
           </div>
           <div>
             <h4>Academy</h4>

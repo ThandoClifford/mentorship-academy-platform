@@ -5,6 +5,7 @@ import * as goalService from '../../services/goalService.js';
 import * as messageService from '../../services/messageService.js';
 import * as mentorshipService from '../../services/mentorshipService.js';
 import CohortSummary from '../../components/cohort/CohortSummary.jsx';
+import ProfileAvatar from '../../components/ProfileAvatar.jsx';
 import './MentorDashboardPage.css';
 
 const EMPTY_DASHBOARD = {
@@ -266,11 +267,10 @@ export default function MentorDashboardPage() {
                   return (
                     <article className="mentor-dashboard-person" key={relationshipId}>
                       <div className="mentor-dashboard-person-header">
-                        <span className="mentor-dashboard-avatar" aria-hidden="true">
-                          {relationship.mentee?.profilePhoto
-                            ? <img src={relationship.mentee.profilePhoto} alt="" />
-                            : `${relationship.mentee?.firstName?.[0] || ''}${relationship.mentee?.lastName?.[0] || ''}`}
-                        </span>
+                        <ProfileAvatar
+                          className="mentor-dashboard-avatar"
+                          user={relationship.mentee}
+                        />
                         <div className="mentor-dashboard-person-copy">
                           <h3>{menteeName}</h3>
                           <span className="mentor-dashboard-status mentor-dashboard-status--active">ACTIVE</span>
@@ -318,11 +318,7 @@ export default function MentorDashboardPage() {
                   return (
                     <article className="mentor-dashboard-request" key={id}>
                       <div className="mentor-dashboard-person-header">
-                        <span className="mentor-dashboard-avatar" aria-hidden="true">
-                          {mentee?.profilePhoto
-                            ? <img src={mentee.profilePhoto} alt="" />
-                            : `${mentee?.firstName?.[0] || ''}${mentee?.lastName?.[0] || ''}`}
-                        </span>
+                        <ProfileAvatar className="mentor-dashboard-avatar" user={mentee} />
                         <div className="mentor-dashboard-person-copy">
                           <h3>{getPersonName(mentee, 'Mentee')}</h3>
                           <span className="mentor-dashboard-status mentor-dashboard-status--pending">{request.status}</span>

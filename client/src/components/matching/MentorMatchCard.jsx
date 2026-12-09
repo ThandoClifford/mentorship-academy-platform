@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import ProfileAvatar from '../ProfileAvatar.jsx';
 
 const statusLabels = {
   PENDING: 'Pending',
@@ -179,18 +180,10 @@ function MentorMatchCard({
           <span className="compatibility-label">Match</span>
         </div>
         <div className="mentor-card-header">
-          {profilePhoto ? (
-            <img
-              className="mentor-avatar"
-              src={profilePhoto}
-              alt=""
-              loading="lazy"
-            />
-          ) : (
-            <div className="mentor-avatar placeholder" aria-hidden="true">
-              {firstName?.[0]}{lastName?.[0]}
-            </div>
-          )}
+          <ProfileAvatar
+            className="mentor-avatar"
+            user={{ profilePhoto, firstName, lastName }}
+          />
           <div className="mentor-info">
             <h3 className="mentor-name">
               {firstName} {lastName}

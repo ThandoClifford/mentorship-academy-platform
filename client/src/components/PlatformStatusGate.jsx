@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Fragment, startTransition, useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import * as adminService from '../services/adminService.js';
 import { AdminCard, AdminLoading, AdminNotice, AdminPageHeader } from './admin/AdminUI.jsx';
@@ -7,6 +7,7 @@ import { AdminCard, AdminLoading, AdminNotice, AdminPageHeader } from './admin/A
 export default function PlatformStatusGate({ children }) {
   const { user, loading: authLoading, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [status, setStatus] = useState({ loading: true, error: '', maintenanceMode: false, maintenanceMessage: '' });
 
   const refresh = useCallback(async () => {
@@ -27,6 +28,13 @@ export default function PlatformStatusGate({ children }) {
     }
   }, []);
 
+  function handleLogout() {
+    startTransition(() => {
+      logout();
+      navigate('/', { replace: true });
+    });
+  }
+
   useEffect(() => {
     refresh();
     const intervalId = window.setInterval(refresh, 30000);
@@ -39,7 +47,12 @@ export default function PlatformStatusGate({ children }) {
     };
   }, [refresh]);
 
-  if (location.pathname === '/login') return children;
+  if (
+    location.pathname === '/login' ||
+    (location.pathname === '/' && !user)
+  ) {
+    return children;
+  }
   if (user?.role === 'ADMIN' && !authLoading) return children;
 
   if (status.loading) {
@@ -52,7 +65,7 @@ export default function PlatformStatusGate({ children }) {
         <AdminPageHeader title="We'll be back soon" description={status.maintenanceMessage} />
         <AdminCard>
           {user ? (
-            <button className="button button-secondary" type="button" onClick={() => { logout(); window.location.assign('/login'); }}>Sign out to continue</button>
+            <button className="button button-secondary" type="button" onClick={handleLogout}>Sign out to continue</button>
           ) : (
             <Link className="button button-secondary" to="/login">Administrator sign in</Link>
           )}

@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
+import ProfileAvatar from '../../components/ProfileAvatar.jsx';
 import * as profileService from '../../services/profileService.js';
+import { IANA_TIME_ZONES, normalizeIanaTimeZone } from '../../utils/timeZones.js';
+
+const profilePhotoMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const maxProfilePhotoSize = 5 * 1024 * 1024;
 
 const days = [
   ['MONDAY', 'Monday'],
@@ -42,7 +47,6 @@ const menteeConfig = {
     'Mentor Preferences': 'Choose the experience and approach that would best support you.',
   },
   fields: [
-    { name: 'profilePhoto', label: 'Profile photo URL', type: 'url', section: 'About You' },
     { name: 'bio', label: 'Introduction', type: 'textarea', section: 'About You', rows: 4 },
     { name: 'phone', label: 'Phone', section: 'About You' },
     { name: 'location', label: 'Location', section: 'About You' },
@@ -69,7 +73,6 @@ const mentorConfig = {
   updater: profileService.updateMentorProfile,
   completionGetter: profileService.getMentorProfileCompletion,
   fields: [
-    { name: 'profilePhoto', label: 'Profile photo URL', type: 'url', section: 'About you' },
     { name: 'bio', label: 'About me', type: 'textarea', section: 'About you', rows: 4 },
     { name: 'phone', label: 'Phone', section: 'About you' },
     { name: 'location', label: 'Location', section: 'About you' },
@@ -94,6 +97,28 @@ const emptyAvailability = {
   timeSlots: [],
 };
 
+function createEmptyTimeSlot() {
+  return { start: '', end: '' };
+}
+
+function normalizeAvailability(availability) {
+  const source = availability || {};
+  const timeSlots = Array.isArray(source.timeSlots)
+    ? source.timeSlots
+      .filter((slot) => slot && (slot.start || slot.end))
+      .map((slot) => ({
+        start: typeof slot.start === 'string' ? slot.start : '',
+        end: typeof slot.end === 'string' ? slot.end : '',
+      }))
+    : [];
+
+  return {
+    days: Array.isArray(source.days) ? source.days : [],
+    timeZone: typeof source.timeZone === 'string' ? source.timeZone : '',
+    timeSlots: timeSlots.length ? timeSlots : [createEmptyTimeSlot()],
+  };
+}
+
 function createEmptyProfile(config) {
   return config.fields.reduce(
     (profile, field) => {
@@ -105,7 +130,7 @@ function createEmptyProfile(config) {
             : '';
       return profile;
     },
-    { availability: { ...emptyAvailability } },
+    { availability: { days: [], timeZone: '', timeSlots: [createEmptyTimeSlot()] } },
   );
 }
 
@@ -115,15 +140,21 @@ function profilePayload(profile, fields) {
     return payload;
   }, {});
 
+  const timeSlots = (profile.availability?.timeSlots || [])
+    .map((slot) => ({
+      start: typeof slot?.start === 'string' ? slot.start.trim() : '',
+      end: typeof slot?.end === 'string' ? slot.end.trim() : '',
+    }))
+    .filter((slot) => slot.start || slot.end);
+
   return {
     ...editableProfile,
     availability: {
-      days: profile.availability.days,
-      timeZone: profile.availability.timeZone,
-      timeSlots:
-        profile.availability.start && profile.availability.end
-          ? [{ start: profile.availability.start, end: profile.availability.end }]
-          : [],
+      days: Array.isArray(profile.availability?.days) ? profile.availability.days : [],
+      timeZone: typeof profile.availability?.timeZone === 'string'
+        ? profile.availability.timeZone.trim()
+        : '',
+      timeSlots,
     },
   };
 }
@@ -311,8 +342,9 @@ function ProfileField({ field, value, onChange, error }) {
 
 export default function ProfileEditor({ role }) {
   const config = role === 'MENTEE' ? menteeConfig : mentorConfig;
-  const { user } = useAuth();
+  const { user, updateProfilePhoto } = useAuth();
   const navigate = useNavigate();
+  const profilePhotoInputRef = useRef(null);
   const [profile, setProfile] = useState(() => createEmptyProfile(config));
   const [completion, setCompletion] = useState(null);
   const [mentorStatus, setMentorStatus] = useState('');
@@ -321,6 +353,23 @@ export default function ProfileEditor({ role }) {
   const [pageError, setPageError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [success, setSuccess] = useState('');
+  const [selectedPhoto, setSelectedPhoto] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoUploadProgress, setPhotoUploadProgress] = useState(0);
+  const [photoError, setPhotoError] = useState('');
+  const [photoSuccess, setPhotoSuccess] = useState('');
+
+  useEffect(() => {
+    if (!selectedPhoto) {
+      setPhotoPreview('');
+      return undefined;
+    }
+
+    const previewUrl = URL.createObjectURL(selectedPhoto);
+    setPhotoPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [selectedPhoto]);
 
   useEffect(() => {
     let active = true;
@@ -339,12 +388,7 @@ export default function ProfileEditor({ role }) {
         setProfile({
           ...blankProfile,
           ...loadedProfile,
-          availability: {
-            ...emptyAvailability,
-            ...loadedProfile.availability,
-            start: loadedProfile.availability?.timeSlots?.[0]?.start || '',
-            end: loadedProfile.availability?.timeSlots?.[0]?.end || '',
-          },
+          availability: normalizeAvailability(loadedProfile.availability),
         });
         setMentorStatus(loadedProfile.status || '');
         setCompletion(profileCompletion);
@@ -372,6 +416,58 @@ export default function ProfileEditor({ role }) {
     setSuccess('');
   }
 
+  function handlePhotoSelection(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setPhotoError('');
+    setPhotoSuccess('');
+    if (!profilePhotoMimeTypes.has(file.type)) {
+      setSelectedPhoto(null);
+      setPhotoError('Choose a JPG, PNG, or WebP image.');
+      return;
+    }
+    if (file.size > maxProfilePhotoSize) {
+      setSelectedPhoto(null);
+      setPhotoError('Profile pictures must be 5 MB or smaller.');
+      return;
+    }
+    setSelectedPhoto(file);
+  }
+
+  async function handlePhotoUpload() {
+    if (!selectedPhoto || photoUploading || saving) return;
+
+    setPhotoUploading(true);
+    setPhotoUploadProgress(0);
+    setPhotoError('');
+    setPhotoSuccess('');
+    const onUploadProgress = (event) => {
+      if (event.total) {
+        setPhotoUploadProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    try {
+      const storedPhoto = role === 'MENTEE'
+        ? await profileService.uploadMenteeProfilePhoto(selectedPhoto, onUploadProgress)
+        : await profileService.uploadMentorProfilePhoto(selectedPhoto, onUploadProgress);
+      setProfile((current) => ({ ...current, profilePhoto: storedPhoto }));
+      updateProfilePhoto(storedPhoto);
+      setSelectedPhoto(null);
+      setPhotoUploadProgress(100);
+      setPhotoSuccess('Your profile picture has been uploaded.');
+    } catch (error) {
+      setPhotoError(
+        error.response?.data?.message ||
+          'We could not upload your profile picture. Please try again.',
+      );
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
   function updateAvailability(name, value) {
     setProfile((current) => ({
       ...current,
@@ -381,28 +477,102 @@ export default function ProfileEditor({ role }) {
     setSuccess('');
   }
 
+  function toggleAvailabilityDay(day, enabled) {
+    setProfile((current) => {
+      const currentDays = Array.isArray(current.availability?.days)
+        ? current.availability.days
+        : [];
+      const nextDays = enabled
+        ? (currentDays.includes(day) ? currentDays : [...currentDays, day])
+        : currentDays.filter((item) => item !== day);
+      return {
+        ...current,
+        availability: { ...current.availability, days: nextDays },
+      };
+    });
+    setFieldErrors((current) => ({ ...current, 'availability.days': '' }));
+    setSuccess('');
+  }
+
+  function updateAvailabilitySlot(index, field, value) {
+    setProfile((current) => {
+      const currentSlots = Array.isArray(current.availability?.timeSlots) && current.availability.timeSlots.length
+        ? current.availability.timeSlots
+        : [createEmptyTimeSlot()];
+      const nextSlots = currentSlots.map((slot, slotIndex) =>
+        slotIndex === index ? { ...slot, [field]: value } : slot,
+      );
+      return {
+        ...current,
+        availability: { ...current.availability, timeSlots: nextSlots },
+      };
+    });
+    setFieldErrors((current) => ({ ...current, 'availability.timeSlots': '' }));
+    setSuccess('');
+  }
+
+  function addAvailabilitySlot() {
+    setProfile((current) => {
+      const currentSlots = Array.isArray(current.availability?.timeSlots)
+        ? current.availability.timeSlots
+        : [];
+      if (currentSlots.length >= 8) return current;
+      return {
+        ...current,
+        availability: {
+          ...current.availability,
+          timeSlots: [...currentSlots, createEmptyTimeSlot()],
+        },
+      };
+    });
+    setSuccess('');
+  }
+
+  function removeAvailabilitySlot(index) {
+    setProfile((current) => {
+      const currentSlots = Array.isArray(current.availability?.timeSlots)
+        ? current.availability.timeSlots
+        : [];
+      const nextSlots = currentSlots.filter((_, slotIndex) => slotIndex !== index);
+      return {
+        ...current,
+        availability: {
+          ...current.availability,
+          timeSlots: nextSlots.length ? nextSlots : [createEmptyTimeSlot()],
+        },
+      };
+    });
+    setFieldErrors((current) => ({ ...current, 'availability.timeSlots': '' }));
+    setSuccess('');
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     const wasComplete = Boolean(completion?.isComplete);
-    setSaving(true);
     setPageError('');
     setFieldErrors({});
     setSuccess('');
 
+    const mentorTimeZone = role === 'MENTOR'
+      ? normalizeIanaTimeZone(profile.availability?.timeZone ?? '')
+      : null;
+    if (role === 'MENTOR' && mentorTimeZone === null) {
+      const message = 'Enter a valid IANA time zone, such as Africa/Johannesburg.';
+      setFieldErrors({ 'availability.timeZone': message });
+      setPageError(message);
+      return;
+    }
+
+    setSaving(true);
     try {
-      const savedProfile = await config.updater(
-        profilePayload(profile, config.fields),
-      );
+      const payload = profilePayload(profile, config.fields);
+      if (role === 'MENTOR') payload.availability.timeZone = mentorTimeZone;
+      const savedProfile = await config.updater(payload);
       const profileCompletion = await config.completionGetter();
       setProfile((current) => ({
         ...current,
         ...savedProfile,
-        availability: {
-          ...emptyAvailability,
-          ...savedProfile.availability,
-          start: savedProfile.availability?.timeSlots?.[0]?.start || '',
-          end: savedProfile.availability?.timeSlots?.[0]?.end || '',
-        },
+        availability: normalizeAvailability(savedProfile.availability),
       }));
       setMentorStatus(savedProfile.status || mentorStatus);
       setCompletion(profileCompletion);
@@ -500,6 +670,64 @@ export default function ProfileEditor({ role }) {
       )}
 
       <form className="profile-form" onSubmit={handleSubmit}>
+        <fieldset className="profile-section profile-photo-section">
+          <legend>Profile picture</legend>
+          <p className="profile-subsection-description">
+            Choose a JPG, PNG, or WebP image up to 5 MB.
+          </p>
+          <div className="profile-photo-editor">
+            <ProfileAvatar
+              className="profile-photo-preview"
+              user={{ ...profile, firstName: user?.firstName, lastName: user?.lastName }}
+              previewSrc={photoPreview}
+              alt="Profile picture preview"
+              loading="eager"
+            />
+            <div className="profile-photo-controls">
+              <input
+                ref={profilePhotoInputRef}
+                className="visually-hidden"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                onChange={handlePhotoSelection}
+                tabIndex={-1}
+                aria-hidden="true"
+              />
+              <button
+                className="profile-secondary-button"
+                type="button"
+                onClick={() => profilePhotoInputRef.current?.click()}
+                disabled={saving || photoUploading}
+              >
+                {profile.profilePhoto ? 'Replace Picture' : 'Choose Picture'}
+              </button>
+              {selectedPhoto && (
+                <>
+                  <span className="profile-photo-filename">{selectedPhoto.name}</span>
+                  <button
+                    className="button button-primary profile-photo-upload-button"
+                    type="button"
+                    onClick={handlePhotoUpload}
+                    disabled={saving || photoUploading}
+                  >
+                    {photoUploading ? 'Uploading…' : 'Upload Picture'}
+                  </button>
+                </>
+              )}
+              {photoUploading && (
+                <progress
+                  className="profile-photo-progress"
+                  max="100"
+                  value={photoUploadProgress}
+                  aria-label="Profile picture upload progress"
+                />
+              )}
+              {photoError && <p className="profile-message profile-error" role="alert">{photoError}</p>}
+              {photoSuccess && <p className="profile-message profile-success" role="status">{photoSuccess}</p>}
+            </div>
+          </div>
+        </fieldset>
+
         {sections.map((section) => (
           <fieldset className="profile-section" key={section}>
             <legend>{section}</legend>
@@ -534,68 +762,133 @@ export default function ProfileEditor({ role }) {
         <fieldset className="profile-section">
           <legend>Availability</legend>
           <div className="profile-availability">
-            <span className="profile-sub-label">Available days</span>
-            <div className="profile-day-list">
-              {days.map(([day, label]) => (
-                <label className="profile-checkbox" key={day}>
-                  <input
-                    checked={profile.availability.days.includes(day)}
-                    onChange={(event) =>
-                      updateAvailability(
-                        'days',
-                        event.target.checked
-                          ? [...profile.availability.days, day]
-                          : profile.availability.days.filter((item) => item !== day),
-                      )
-                    }
-                    type="checkbox"
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
             <div className="profile-field-grid availability-field-grid">
               <div className="profile-field">
                 <label htmlFor="availability-timezone">Time zone</label>
                 <input
                   id="availability-timezone"
-                  value={profile.availability.timeZone}
+                  list={role === 'MENTOR' ? 'profile-time-zone-options' : undefined}
+                  value={profile.availability.timeZone || ''}
                   maxLength={80}
                   onChange={(event) =>
                     updateAvailability('timeZone', event.target.value)
                   }
                   placeholder="e.g. Africa/Johannesburg"
                 />
-              </div>
-              <div className="profile-field">
-                <span className="profile-sub-label">Preferred time window</span>
-                <div className="profile-time-range">
-                  <label>
-                    <span className="visually-hidden">Start time</span>
-                    <input
-                      aria-label="Availability start time"
-                      type="time"
-                      value={profile.availability.start}
-                      onChange={(event) =>
-                        updateAvailability('start', event.target.value)
-                      }
-                    />
-                  </label>
-                  <span>to</span>
-                  <label>
-                    <span className="visually-hidden">End time</span>
-                    <input
-                      aria-label="Availability end time"
-                      type="time"
-                      value={profile.availability.end}
-                      onChange={(event) =>
-                        updateAvailability('end', event.target.value)
-                      }
-                    />
-                  </label>
-                </div>
+                {role === 'MENTOR' && (
+                  <datalist id="profile-time-zone-options">
+                    {IANA_TIME_ZONES.map((timeZone) => <option key={timeZone} value={timeZone} />)}
+                  </datalist>
+                )}
               </div>
             </div>
+
+            <div className="availability-schedule" aria-label="Weekly availability schedule">
+              <div className="availability-schedule-header">
+                <span className="profile-sub-label">Weekly schedule</span>
+                <p className="availability-schedule-help">
+                  Enable the days you are available and add clear From/To time ranges.
+                </p>
+              </div>
+              <ul className="availability-week-list">
+                {days.map(([day, label]) => {
+                  const isAvailable = (profile.availability.days || []).includes(day);
+                  return (
+                    <li
+                      className={`availability-day-row${isAvailable ? ' is-available' : ' is-unavailable'}`}
+                      key={day}
+                    >
+                      <div className="availability-day-main">
+                        <span className="availability-day-name">{label}</span>
+                        <span
+                          className={`availability-day-status${isAvailable ? ' status-available' : ' status-unavailable'}`}
+                        >
+                          {isAvailable ? 'Available' : 'Not available'}
+                        </span>
+                      </div>
+
+                      <div className="availability-day-controls">
+                        <label className="profile-checkbox availability-day-toggle">
+                          <input
+                            checked={isAvailable}
+                            onChange={(event) => toggleAvailabilityDay(day, event.target.checked)}
+                            type="checkbox"
+                          />
+                          <span>{isAvailable ? 'Available' : 'Mark available'}</span>
+                        </label>
+                      </div>
+
+                      <div className="availability-day-times">
+                        {isAvailable ? (
+                          <>
+                            {(profile.availability.timeSlots || [createEmptyTimeSlot()]).map((slot, index) => (
+                              <div className="availability-slot-row" key={`${day}-slot-${index}`}>
+                                <span className="availability-slot-label">
+                                  {index === 0 ? 'Time range' : `Time range ${index + 1}`}
+                                </span>
+                                <div className="profile-time-range availability-time-range">
+                                  <label>
+                                    <span className="visually-hidden">{label} from time</span>
+                                    <input
+                                      aria-label={`${label} from time ${index + 1}`}
+                                      type="time"
+                                      value={slot.start || ''}
+                                      onChange={(event) =>
+                                        updateAvailabilitySlot(index, 'start', event.target.value)
+                                      }
+                                    />
+                                  </label>
+                                  <span className="availability-time-separator">to</span>
+                                  <label>
+                                    <span className="visually-hidden">{label} to time</span>
+                                    <input
+                                      aria-label={`${label} to time ${index + 1}`}
+                                      type="time"
+                                      value={slot.end || ''}
+                                      onChange={(event) =>
+                                        updateAvailabilitySlot(index, 'end', event.target.value)
+                                      }
+                                    />
+                                  </label>
+                                </div>
+                                {(profile.availability.timeSlots || []).length > 1 ? (
+                                  <button
+                                    className="availability-slot-remove"
+                                    type="button"
+                                    onClick={() => removeAvailabilitySlot(index)}
+                                  >
+                                    Remove
+                                  </button>
+                                ) : null}
+                              </div>
+                            ))}
+                            <div className="availability-slot-actions">
+                              <button
+                                className="profile-secondary-button"
+                                type="button"
+                                onClick={addAvailabilitySlot}
+                                disabled={(profile.availability.timeSlots || []).length >= 8}
+                              >
+                                Add time slot
+                              </button>
+                              {(profile.availability.timeSlots || []).length >= 8 ? (
+                                <span className="availability-slot-limit">Up to 8 time slots supported.</span>
+                              ) : null}
+                            </div>
+                            <p className="availability-day-note">
+                              Time ranges apply to all selected available days.
+                            </p>
+                          </>
+                        ) : (
+                          <p className="availability-unavailable-text">Not available</p>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
             {(getFieldError(fieldErrors, 'days') ||
               getFieldError(fieldErrors, 'timeZone') ||
               getFieldError(fieldErrors, 'timeSlots')) && (
@@ -609,7 +902,7 @@ export default function ProfileEditor({ role }) {
         </fieldset>
 
         <div className="profile-form-actions">
-          <button className="button button-primary" disabled={saving} type="submit">
+          <button className="button button-primary" disabled={saving || photoUploading} type="submit">
             {saving ? 'Saving profile…' : 'Save profile'}
           </button>
         </div>

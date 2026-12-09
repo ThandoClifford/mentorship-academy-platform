@@ -9,6 +9,7 @@ import LoginPage from './pages/public/LoginPage.jsx';
 import RegisterPage from './pages/public/RegisterPage.jsx';
 import MenteeProfilePage from './pages/mentee/ProfilePage.jsx';
 import MenteeDashboardPage from './pages/mentee/MenteeDashboardPage.jsx';
+import MenteeSettingsPage from './pages/mentee/MenteeSettingsPage.jsx';
 import MentorProfilePage from './pages/mentor/ProfilePage.jsx';
 import MentorDashboardPage from './pages/mentor/MentorDashboardPage.jsx';
 import MentorReportsPage from './pages/mentor/ReportsPage.jsx';
@@ -149,6 +150,8 @@ export default function App() {
                   <MenteeProgressPage />
                 ) : page.path === 'feedback' && workspace.role === 'Mentee' ? (
                   <MenteeFeedbackPage />
+                ) : page.path === 'settings' && workspace.role === 'Mentee' ? (
+                  <MenteeSettingsPage />
                 ) : page.path === 'match' && workspace.role === 'Mentee' ? (
                   <MenteeMatchPage />
                 ) : page.path === 'mentorship/requests' && workspace.role === 'Mentor' ? (

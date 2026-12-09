@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import Cohort from '../models/Cohort.js';
 import CohortMembership from '../models/CohortMembership.js';
 import MatchRecommendation, {
+  AI_ANALYSIS_STATUSES,
   MATCH_RECOMMENDATION_REVIEW_STATUSES,
 } from '../models/MatchRecommendation.js';
 import User, { USER_ROLES } from '../models/User.js';
@@ -85,6 +86,98 @@ function normalizeScore(value) {
   return value;
 }
 
+function normalizeAIAnalysis(value = {}) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new ApiError(400, 'aiAnalysis must be an object.');
+  }
+  const allowedFields = new Set([
+    'status',
+    'provider',
+    'model',
+    'compatibilityScore',
+    'confidence',
+    'strengths',
+    'developmentOpportunities',
+    'sharedInterests',
+    'reason',
+    'generatedAt',
+    'promptVersion',
+    'errorCode',
+    'candidateRankBeforeAI',
+    'deterministicScoreBeforeAI',
+    'shortlistedForAI',
+    'analysisSource',
+    'staleReason',
+  ]);
+  if (Object.keys(value).some((field) => !allowedFields.has(field))) {
+    throw new ApiError(400, 'aiAnalysis contains unsupported fields.');
+  }
+  const status = value.status || 'DETERMINISTIC_ONLY';
+  if (!AI_ANALYSIS_STATUSES.includes(status)) {
+    throw new ApiError(400, 'aiAnalysis status is invalid.');
+  }
+  const result = {
+    status,
+    provider: normalizeText(value.provider ?? '', 'aiAnalysis.provider', { maxLength: 80 }),
+    model: normalizeText(value.model ?? '', 'aiAnalysis.model', { maxLength: 120 }),
+    compatibilityScore: value.compatibilityScore == null ? null : normalizeScore(value.compatibilityScore),
+    confidence: value.confidence == null ? null : normalizeScore(value.confidence),
+    strengths: normalizeTextArray(value.strengths, 'aiAnalysis.strengths'),
+    developmentOpportunities: normalizeTextArray(
+      value.developmentOpportunities,
+      'aiAnalysis.developmentOpportunities',
+    ),
+    sharedInterests: normalizeTextArray(value.sharedInterests, 'aiAnalysis.sharedInterests'),
+    reason: normalizeText(value.reason ?? '', 'aiAnalysis.reason', { maxLength: 1000 }),
+    generatedAt: value.generatedAt ?? null,
+    promptVersion: normalizeText(value.promptVersion ?? '', 'aiAnalysis.promptVersion', { maxLength: 120 }),
+    errorCode: normalizeText(value.errorCode ?? '', 'aiAnalysis.errorCode', { maxLength: 80 }),
+    candidateRankBeforeAI: value.candidateRankBeforeAI ?? null,
+    deterministicScoreBeforeAI: value.deterministicScoreBeforeAI == null
+      ? null
+      : normalizeScore(value.deterministicScoreBeforeAI),
+    shortlistedForAI: value.shortlistedForAI ?? false,
+    analysisSource: value.analysisSource ?? '',
+    staleReason: normalizeText(value.staleReason ?? '', 'aiAnalysis.staleReason', { maxLength: 120 }),
+  };
+  if (
+    result.candidateRankBeforeAI !== null &&
+    (!Number.isInteger(result.candidateRankBeforeAI) || result.candidateRankBeforeAI < 1)
+  ) {
+    throw new ApiError(400, 'aiAnalysis.candidateRankBeforeAI must be a positive integer or null.');
+  }
+  if (typeof result.shortlistedForAI !== 'boolean') {
+    throw new ApiError(400, 'aiAnalysis.shortlistedForAI must be a boolean.');
+  }
+  if (!['', 'COHORT_SHORTLIST', 'ADMIN_REANALYSIS'].includes(result.analysisSource)) {
+    throw new ApiError(400, 'aiAnalysis.analysisSource is invalid.');
+  }
+  if (result.generatedAt !== null && Number.isNaN(new Date(result.generatedAt).getTime())) {
+    throw new ApiError(400, 'aiAnalysis.generatedAt must be a valid date.');
+  }
+  if (
+    status === 'AI_ANALYSIS_SUCCEEDED' &&
+    (!result.provider || !result.model || result.compatibilityScore === null ||
+      result.confidence === null || !result.generatedAt || !result.promptVersion ||
+      result.deterministicScoreBeforeAI === null || !result.analysisSource)
+  ) {
+    throw new ApiError(400, 'Successful aiAnalysis is missing required metadata.');
+  }
+  if (
+    status === 'AI_ANALYSIS_SUCCEEDED' &&
+    (!Number.isInteger(result.compatibilityScore) || !Number.isInteger(result.confidence))
+  ) {
+    throw new ApiError(400, 'Successful aiAnalysis scores must be integers.');
+  }
+  if (status === 'AI_ANALYSIS_FAILED' && !result.errorCode) {
+    throw new ApiError(400, 'Failed aiAnalysis must include an error code.');
+  }
+  if (status === 'STALE' && !result.staleReason) {
+    throw new ApiError(400, 'Stale aiAnalysis must include a stale reason.');
+  }
+  return result;
+}
+
 function idOf(reference) {
   if (!reference) return null;
   return String(reference?._id || reference);
@@ -111,6 +204,7 @@ function serializeMembership(membership) {
 
 function toRecommendation(recommendation) {
   if (!recommendation) return null;
+  const aiAnalysis = recommendation.aiAnalysis || {};
   return {
     id: String(recommendation._id),
     cohort: idOf(recommendation.cohort),
@@ -122,6 +216,24 @@ function toRecommendation(recommendation) {
     sharedInterests: recommendation.sharedInterests || [],
     developmentOpportunities: recommendation.developmentOpportunities || [],
     reasons: recommendation.reasons || [],
+    aiAnalysis: {
+      status: aiAnalysis.status || 'DETERMINISTIC_ONLY',
+      provider: aiAnalysis.provider || '',
+      model: aiAnalysis.model || '',
+      compatibilityScore: aiAnalysis.compatibilityScore ?? null,
+      confidence: aiAnalysis.confidence ?? null,
+      strengths: aiAnalysis.strengths || [],
+      developmentOpportunities: aiAnalysis.developmentOpportunities || [],
+      sharedInterests: aiAnalysis.sharedInterests || [],
+      reason: aiAnalysis.reason || '',
+      generatedAt: aiAnalysis.generatedAt || null,
+      promptVersion: aiAnalysis.promptVersion || '',
+      candidateRankBeforeAI: aiAnalysis.candidateRankBeforeAI ?? null,
+      deterministicScoreBeforeAI: aiAnalysis.deterministicScoreBeforeAI ?? null,
+      shortlistedForAI: aiAnalysis.shortlistedForAI || false,
+      analysisSource: aiAnalysis.analysisSource || '',
+      staleReason: aiAnalysis.staleReason || '',
+    },
     reviewStatus: recommendation.reviewStatus,
     reviewedBy: recommendation.reviewedBy,
     reviewedAt: recommendation.reviewedAt,
@@ -186,6 +298,9 @@ async function requireActiveAdmin(actorId, session) {
 }
 
 function snapshotRecommendation(recommendation) {
+  const aiAnalysis = recommendation.aiAnalysis?.toObject
+    ? recommendation.aiAnalysis.toObject()
+    : recommendation.aiAnalysis || {};
   return {
     menteeMembership: idOf(recommendation.menteeMembership),
     mentorMembership: idOf(recommendation.mentorMembership),
@@ -194,6 +309,12 @@ function snapshotRecommendation(recommendation) {
     sharedInterests: [...(recommendation.sharedInterests || [])],
     developmentOpportunities: [...(recommendation.developmentOpportunities || [])],
     reasons: [...(recommendation.reasons || [])],
+    aiAnalysis: {
+      ...aiAnalysis,
+      strengths: [...(aiAnalysis.strengths || [])],
+      developmentOpportunities: [...(aiAnalysis.developmentOpportunities || [])],
+      sharedInterests: [...(aiAnalysis.sharedInterests || [])],
+    },
   };
 }
 
@@ -238,6 +359,7 @@ export async function createRecommendation(payload = {}) {
     'sharedInterests',
     'developmentOpportunities',
     'reasons',
+    'aiAnalysis',
   ]);
   const unsupported = Object.keys(payload).filter((field) => !allowedFields.has(field));
   if (unsupported.length) throw new ApiError(400, `Unsupported recommendation fields: ${unsupported.join(', ')}.`);
@@ -249,6 +371,7 @@ export async function createRecommendation(payload = {}) {
   const sharedInterests = normalizeTextArray(payload.sharedInterests, 'sharedInterests', { maxItemLength: 300 });
   const developmentOpportunities = normalizeTextArray(payload.developmentOpportunities, 'developmentOpportunities');
   const reasons = normalizeTextArray(payload.reasons, 'reasons');
+  const aiAnalysis = normalizeAIAnalysis(payload.aiAnalysis);
 
   try {
     return await withTransactionIfSupported(async (session) => {
@@ -279,6 +402,7 @@ export async function createRecommendation(payload = {}) {
         sharedInterests,
         developmentOpportunities,
         reasons,
+        aiAnalysis,
         reviewStatus: 'PENDING',
       }], sessionOptions(session));
       return toRecommendation(recommendation);
@@ -360,6 +484,9 @@ function previousReviewState(recommendation) {
     sharedInterests: [...(recommendation.sharedInterests || [])],
     developmentOpportunities: [...(recommendation.developmentOpportunities || [])],
     reasons: [...(recommendation.reasons || [])],
+    aiAnalysis: recommendation.aiAnalysis?.toObject
+      ? recommendation.aiAnalysis.toObject()
+      : recommendation.aiAnalysis || {},
     adjustmentHistory: recommendation.adjustmentHistory.map((entry) => (
       typeof entry.toObject === 'function' ? entry.toObject() : entry
     )),
@@ -489,6 +616,15 @@ async function updateRecommendationReviewStatus(actorId, cohortId, recommendatio
       if (nextStatus === 'REJECTED') recommendation.rejectionReason = reason;
       if (nextStatus === 'ADJUSTED') {
         Object.assign(recommendation, changes);
+        const mentorChanged = changes.mentorMembership &&
+          String(changes.mentorMembership) !== String(previousState.mentorMembership);
+        if (
+          mentorChanged &&
+          ['AI_ANALYSIS_SUCCEEDED', 'AI_ANALYSIS_FAILED'].includes(recommendation.aiAnalysis?.status)
+        ) {
+          recommendation.aiAnalysis.status = 'STALE';
+          recommendation.aiAnalysis.staleReason = 'MENTOR_CHANGED_AFTER_AI_ANALYSIS';
+        }
         recommendation.adjustmentHistory.push({
           reviewedBy: actorId,
           reviewedAt,

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 export const RESOURCE_TYPES = Object.freeze([
   'ARTICLE',
+  'DOCUMENT',
   'VIDEO',
   'TOOL',
   'GUIDE',
@@ -57,6 +58,28 @@ const resourceSchema = new mongoose.Schema(
       trim: true,
       maxlength: 500,
       default: '',
+    },
+    documentKey: {
+      type: String,
+      maxlength: 50,
+      default: '',
+    },
+    documentOriginalFilename: {
+      type: String,
+      trim: true,
+      maxlength: 255,
+      default: '',
+    },
+    documentMimeType: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      default: '',
+    },
+    documentSize: {
+      type: Number,
+      min: 0,
+      default: 0,
     },
     image: {
       type: String,

@@ -7,6 +7,45 @@ export const MATCH_RECOMMENDATION_REVIEW_STATUSES = Object.freeze([
   'ADJUSTED',
 ]);
 
+export const AI_ANALYSIS_STATUSES = Object.freeze([
+  'AI_ANALYSIS_SUCCEEDED',
+  'AI_ANALYSIS_FAILED',
+  'DETERMINISTIC_ONLY',
+  'STALE',
+]);
+
+const aiAnalysisSchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: AI_ANALYSIS_STATUSES,
+      default: 'DETERMINISTIC_ONLY',
+      required: true,
+    },
+    provider: { type: String, trim: true, maxlength: 80, default: '' },
+    model: { type: String, trim: true, maxlength: 120, default: '' },
+    compatibilityScore: { type: Number, min: 0, max: 100, default: null },
+    confidence: { type: Number, min: 0, max: 100, default: null },
+    strengths: { type: [{ type: String, trim: true, maxlength: 1000 }], default: [] },
+    developmentOpportunities: { type: [{ type: String, trim: true, maxlength: 1000 }], default: [] },
+    sharedInterests: { type: [{ type: String, trim: true, maxlength: 1000 }], default: [] },
+    reason: { type: String, trim: true, maxlength: 1000, default: '' },
+    generatedAt: { type: Date, default: null },
+    promptVersion: { type: String, trim: true, maxlength: 120, default: '' },
+    errorCode: { type: String, trim: true, maxlength: 80, default: '' },
+    candidateRankBeforeAI: { type: Number, min: 1, default: null },
+    deterministicScoreBeforeAI: { type: Number, min: 0, max: 100, default: null },
+    shortlistedForAI: { type: Boolean, default: false },
+    analysisSource: {
+      type: String,
+      enum: ['', 'COHORT_SHORTLIST', 'ADMIN_REANALYSIS'],
+      default: '',
+    },
+    staleReason: { type: String, trim: true, maxlength: 120, default: '' },
+  },
+  { _id: false },
+);
+
 const adjustmentHistorySchema = new mongoose.Schema(
   {
     reviewedBy: {
@@ -82,6 +121,10 @@ const matchRecommendationSchema = new mongoose.Schema(
     reasons: {
       type: [{ type: String, trim: true, maxlength: 1000 }],
       default: [],
+    },
+    aiAnalysis: {
+      type: aiAnalysisSchema,
+      default: () => ({}),
     },
     reviewStatus: {
       type: String,

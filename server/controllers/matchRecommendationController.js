@@ -1,11 +1,28 @@
 import * as matchRecommendationService from '../services/matchRecommendationService.js';
-import { generateRecommendationsForCohort } from '../services/cohortMatchingService.js';
+import {
+  generateRecommendationsForCohort,
+  reanalyzeRecommendationForCohort,
+} from '../services/cohortMatchingService.js';
 
 export async function generateCohortRecommendations(request, response) {
   response.status(200).json({
     generation: await generateRecommendationsForCohort(
       request.params.cohortId,
       request.user._id,
+    ),
+  });
+}
+
+export async function reanalyzeRecommendation(request, response) {
+  await reanalyzeRecommendationForCohort(
+    request.params.cohortId,
+    request.params.recommendationId,
+    request.user._id,
+  );
+  response.status(200).json({
+    recommendation: await matchRecommendationService.getRecommendation(
+      request.params.cohortId,
+      request.params.recommendationId,
     ),
   });
 }

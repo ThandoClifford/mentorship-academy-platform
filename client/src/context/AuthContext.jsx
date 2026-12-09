@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   clearStoredAuthToken,
   getStoredAuthToken,
@@ -63,6 +63,14 @@ export function AuthProvider({ children }) {
     return result.user;
   }
 
+  const updateProfilePhoto = useCallback((profilePhoto) => {
+    setUser((current) => (
+      current && current.profilePhoto !== profilePhoto
+        ? { ...current, profilePhoto }
+        : current
+    ));
+  }, []);
+
   function logout() {
     clearStoredAuthToken();
     setToken(null);
@@ -78,8 +86,9 @@ export function AuthProvider({ children }) {
       login,
       register,
       logout,
+      updateProfilePhoto,
     }),
-    [user, token, loading],
+    [user, token, loading, updateProfilePhoto],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

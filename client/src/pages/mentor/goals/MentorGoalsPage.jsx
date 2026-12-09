@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as mentorshipService from '../../../services/mentorshipService.js';
 import * as goalService from '../../../services/goalService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
 
 const statusLabels = {
   DRAFT: 'Draft',
@@ -47,18 +48,7 @@ function MenteeGoalsGroup({ menteeGoals, mentee, relationshipId, relationshipSta
     <div className="mentee-goals-group">
       <div className="mentee-goals-header">
         <div className="mentee-info">
-          {mentee?.profilePhoto ? (
-            <img
-              className="mentee-avatar"
-              src={mentee.profilePhoto}
-              alt=""
-              loading="lazy"
-            />
-          ) : (
-            <div className="mentee-avatar placeholder" aria-hidden="true">
-              {mentee?.firstName?.[0]}{mentee?.lastName?.[0]}
-            </div>
-          )}
+          <ProfileAvatar className="mentee-avatar" user={mentee} />
           <div>
             <h4 className="mentee-name">{mentee?.firstName} {mentee?.lastName}</h4>
             <p className="mentee-email">{mentee?.email}</p>

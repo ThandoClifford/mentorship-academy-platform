@@ -300,6 +300,47 @@
   resize: vertical;
 }
 
+.resource-document-picker {
+  display: flex;
+  min-height: 40px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.resource-admin-form-grid .resource-document-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.resource-document-filename,
+.resource-document-help {
+  color: #776a74;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.resource-document-current-link {
+  flex: 0 0 auto;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #a72c66;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.resource-admin-document-name {
+  margin-top: 8px !important;
+}
+
 .resource-admin-form-grid > .admin-filter:last-of-type {
   grid-column: 1 / -1;
 }

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import { Link, matchPath, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import NotificationBell from '../components/NotificationBell.jsx';
+import ProfileAvatar from '../components/ProfileAvatar.jsx';
+import * as profileService from '../services/profileService.js';
 import './WorkspaceDesign.css';
 
 const iconPaths = {
@@ -54,7 +56,7 @@ function isCustomItemActive(item, workspace, pathname) {
 }
 
 export default function WorkspaceLayout({ workspace }) {
-  const { user, logout } = useAuth();
+  const { user, logout, updateProfilePhoto } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -63,12 +65,45 @@ export default function WorkspaceLayout({ workspace }) {
   const workspaceClass = workspace.role.toLowerCase();
   const firstName = user?.firstName || '';
   const lastName = user?.lastName || '';
-  const initials = `${firstName[0] || ''}${lastName[0] || ''}` || 'U';
   const profilePath = `${workspace.basePath}/profile`;
+  const profileGetter = workspace.role === 'Mentee'
+    ? profileService.getMenteeProfile
+    : workspace.role === 'Mentor'
+      ? profileService.getMentorProfile
+      : null;
+  const hasUser = Boolean(user);
+  const userId = user?.id || user?._id;
+
+  useEffect(() => {
+    let active = true;
+
+    if (!hasUser || !profileGetter) {
+      return () => { active = false; };
+    }
+
+    profileGetter()
+      .then((profile) => {
+        if (active) updateProfilePhoto(profile?.profilePhoto || '');
+      })
+      .catch((error) => {
+        if (!active) return;
+        if (error.response?.status === 404) {
+          updateProfilePhoto('');
+          return;
+        }
+        console.error('Unable to load the workspace profile picture.', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hasUser, profileGetter, updateProfilePhoto, userId]);
 
   function handleLogout() {
-    logout();
-    navigate('/login', { replace: true });
+    startTransition(() => {
+      logout();
+      navigate('/', { replace: true });
+    });
   }
 
   function closeMenu() {
@@ -183,7 +218,7 @@ export default function WorkspaceLayout({ workspace }) {
                 <NotificationBell basePath={workspace.basePath} />
                 {isMenteeWorkspace || workspace.pages.some((page) => page.path === 'profile') ? (
                   <Link className="workspace-user" to={profilePath} aria-label={`View ${firstName || 'your'} profile`}>
-                    <span className="workspace-user-avatar">{initials}</span>
+                    <ProfileAvatar className="workspace-user-avatar" user={user} />
                     <span className="workspace-user-copy">
                       <strong>{`${firstName} ${lastName}`.trim() || 'My profile'}</strong>
                       <small>{workspace.role}</small>
@@ -191,7 +226,7 @@ export default function WorkspaceLayout({ workspace }) {
                   </Link>
                 ) : (
                   <span className="workspace-user" aria-label={`${workspace.role} account`}>
-                    <span className="workspace-user-avatar">{initials}</span>
+                    <ProfileAvatar className="workspace-user-avatar" user={user} />
                     <span className="workspace-user-copy">
                       <strong>{`${firstName} ${lastName}`.trim() || workspace.role}</strong>
                       <small>{workspace.role}</small>

@@ -1,0 +1,93 @@
+.mentor-settings-page {
+  display: grid;
+  gap: 16px;
+}
+
+.mentor-settings-header {
+  margin-bottom: 0;
+}
+
+.mentor-settings-card {
+  margin-bottom: 0;
+}
+
+.mentor-settings-section-heading {
+  margin-bottom: 14px;
+}
+
+.mentor-settings-info-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.mentor-settings-info-row {
+  min-width: 0;
+  margin: 0;
+  padding: 14px 15px;
+  border: 1px solid #eee6eb;
+  border-radius: 11px;
+  background: #fffdfd;
+}
+
+.mentor-settings-info-row dt {
+  margin: 0 0 6px;
+  color: #766773;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mentor-settings-info-row dd {
+  margin: 0;
+  color: var(--deep-plum);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mentor-settings-note,
+.mentor-settings-description {
+  margin: 14px 0 0;
+  color: #766773;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.mentor-settings-note strong {
+  color: var(--plum);
+}
+
+.mentor-settings-empty {
+  margin-top: 12px;
+}
+
+.mentor-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 16px;
+}
+
+@media (max-width: 780px) {
+  .mentor-settings-info-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .mentor-settings-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mentor-settings-actions .button,
+  .mentor-settings-actions .mentor-dashboard-text-link {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -7,6 +7,7 @@ import * as messageService from '../../services/messageService.js';
 import * as mentorshipService from '../../services/mentorshipService.js';
 import * as notificationService from '../../services/notificationService.js';
 import * as profileService from '../../services/profileService.js';
+import ProfileAvatar from '../../components/ProfileAvatar.jsx';
 import CohortSummary from '../../components/cohort/CohortSummary.jsx';
 import './MenteeDashboardPage.css';
 
@@ -515,11 +516,7 @@ export default function MenteeDashboardPage() {
             {matches.data.matches.slice(0, 2).map((match) => (
               <article className="mentee-match-card" key={match.mentorId}>
                 <div className="mentee-match-card-header">
-                  <div className="mentee-match-avatar" aria-hidden="true">
-                    {match.profilePhoto
-                      ? <img src={match.profilePhoto} alt="" />
-                      : `${match.firstName?.[0] || ''}${match.lastName?.[0] || ''}`}
-                  </div>
+                  <ProfileAvatar className="mentee-match-avatar" user={match} />
                   <div>
                     <h3>{match.firstName} {match.lastName}</h3>
                     <p>{match.jobTitle || 'Mentor'}</p>

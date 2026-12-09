@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as profileService from '../../../services/profileService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
 
 const statusLabels = {
   PENDING: 'Pending',
@@ -25,18 +26,7 @@ function MentorCard({ mentor }) {
   return (
     <article className="mentor-card">
       <div className="mentor-card-header">
-        {mentor.profilePhoto ? (
-          <img
-            className="mentor-avatar"
-            src={mentor.profilePhoto}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
-          <div className="mentor-avatar placeholder" aria-hidden="true">
-            {mentor.firstName?.[0]}{mentor.lastName?.[0]}
-          </div>
-        )}
+        <ProfileAvatar className="mentor-avatar" user={mentor} />
         <div className="mentor-info">
           <h3 className="mentor-name">
             {mentor.firstName} {mentor.lastName}

@@ -86,7 +86,10 @@ const mentorProfileSchema = new mongoose.Schema(
     },
     languages: createStringArrayField({ maxItems: 30, maxLength: 80 }),
     availability: {
-      type: new mongoose.Schema(createAvailabilitySchema(), { _id: false }),
+      type: new mongoose.Schema(
+        createAvailabilitySchema({ validateTimeZone: true }),
+        { _id: false },
+      ),
       default: () => ({}),
     },
     status: {
@@ -94,6 +97,12 @@ const mentorProfileSchema = new mongoose.Schema(
       enum: MENTOR_PROFILE_STATUSES,
       default: 'PENDING',
       required: true,
+    },
+    capacityReservationVersion: {
+      type: Number,
+      min: 0,
+      default: 0,
+      select: false,
     },
   },
   { timestamps: true },

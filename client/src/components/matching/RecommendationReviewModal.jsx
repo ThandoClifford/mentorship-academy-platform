@@ -51,11 +51,15 @@ export default function RecommendationReviewModal({
   detailsLoading,
   detailsError,
   saving,
+  reanalyzing,
+  reanalysisError,
+  reanalysisSuccess,
   actionError,
   onClose,
   onApprove,
   onReject,
   onAdjust,
+  onReanalyze,
 }) {
   const [mode, setMode] = useState('');
   const [reason, setReason] = useState('');
@@ -73,11 +77,11 @@ export default function RecommendationReviewModal({
   useEffect(() => {
     if (!open) return undefined;
     function handleKeyDown(event) {
-      if (event.key === 'Escape' && !saving) onClose();
+      if (event.key === 'Escape' && !saving && !reanalyzing) onClose();
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, saving, onClose]);
+  }, [open, saving, reanalyzing, onClose]);
 
   if (!open || !recommendation) return null;
 
@@ -85,6 +89,7 @@ export default function RecommendationReviewModal({
   const canApprove = ['PENDING', 'ADJUSTED'].includes(status);
   const canReject = ['PENDING', 'ADJUSTED'].includes(status);
   const canAdjust = ['PENDING', 'APPROVED', 'ADJUSTED'].includes(status);
+  const actionsBusy = saving || reanalyzing;
   const menteeOptions = participantOptions(mentees, recommendation.menteeMembership);
   const mentorOptions = participantOptions(mentors, recommendation.mentorMembership);
   const reviewReady = !detailsLoading && !detailsError;
@@ -145,7 +150,7 @@ export default function RecommendationReviewModal({
     <div
       className="matching-modal-overlay"
       onClick={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
+        if (event.target === event.currentTarget && !actionsBusy) onClose();
       }}
     >
       <section
@@ -162,7 +167,7 @@ export default function RecommendationReviewModal({
           <button
             aria-label="Close recommendation review"
             className="matching-modal-close"
-            disabled={saving}
+            disabled={actionsBusy}
             onClick={onClose}
             type="button"
           >
@@ -180,6 +185,11 @@ export default function RecommendationReviewModal({
               profiles={profiles}
               profilesLoading={profilesLoading}
               profilesError={profilesError}
+              actionsBusy={actionsBusy}
+              onReanalyze={onReanalyze}
+              reanalysisError={reanalysisError}
+              reanalyzing={reanalyzing}
+              reanalysisSuccess={reanalysisSuccess}
             />
           )}
 
@@ -188,17 +198,17 @@ export default function RecommendationReviewModal({
           {!mode && (
             <div className="matching-modal-actions">
               {canApprove && (
-                <button className="button button-primary" disabled={!reviewReady || saving} onClick={() => setMode('approve')} type="button">
+                <button className="button button-primary" disabled={!reviewReady || actionsBusy} onClick={() => setMode('approve')} type="button">
                   Approve
                 </button>
               )}
               {canReject && (
-                <button className="button button-secondary admin-button-danger" disabled={!reviewReady || saving} onClick={() => { setReason(''); setFormError(''); setMode('reject'); }} type="button">
+                <button className="button button-secondary admin-button-danger" disabled={!reviewReady || actionsBusy} onClick={() => { setReason(''); setFormError(''); setMode('reject'); }} type="button">
                   Reject
                 </button>
               )}
               {canAdjust && (
-                <button className="button button-secondary" disabled={!reviewReady || saving} onClick={() => { setReason(''); setFormError(''); setMode('adjust'); }} type="button">
+                <button className="button button-secondary" disabled={!reviewReady || actionsBusy} onClick={() => { setReason(''); setFormError(''); setMode('adjust'); }} type="button">
                   Adjust
                 </button>
               )}
@@ -209,10 +219,10 @@ export default function RecommendationReviewModal({
             <div className="matching-action-form">
               <p>Approve this recommendation and ask the backend to establish the fixed cohort pairing?</p>
               <div className="matching-modal-actions">
-                <button className="button button-primary" disabled={saving} onClick={onApprove} type="button">
+                <button className="button button-primary" disabled={actionsBusy} onClick={onApprove} type="button">
                   {saving ? 'Approving…' : 'Confirm approval'}
                 </button>
-                <button className="button button-secondary" disabled={saving} onClick={() => setMode('')} type="button">Cancel</button>
+                <button className="button button-secondary" disabled={actionsBusy} onClick={() => setMode('')} type="button">Cancel</button>
               </div>
             </div>
           )}
@@ -223,10 +233,10 @@ export default function RecommendationReviewModal({
                 <textarea required maxLength={1000} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} />
               </AdminFilter>
               <div className="matching-modal-actions">
-                <button className="button button-secondary admin-button-danger" disabled={saving || !reason.trim()} type="submit">
+                <button className="button button-secondary admin-button-danger" disabled={actionsBusy || !reason.trim()} type="submit">
                   {saving ? 'Rejecting…' : 'Confirm rejection'}
                 </button>
-                <button className="button button-secondary" disabled={saving} onClick={() => setMode('')} type="button">Cancel</button>
+                <button className="button button-secondary" disabled={actionsBusy} onClick={() => setMode('')} type="button">Cancel</button>
               </div>
             </form>
           )}
@@ -239,7 +249,7 @@ export default function RecommendationReviewModal({
               <div className="matching-adjustment-grid">
                 <AdminFilter label="Mentee membership">
                   <select
-                    disabled={saving || status === 'APPROVED'}
+                    disabled={actionsBusy || status === 'APPROVED'}
                     value={adjustment.menteeMembership || ''}
                     onChange={(event) => updateAdjustment('menteeMembership', event.target.value)}
                   >
@@ -252,7 +262,7 @@ export default function RecommendationReviewModal({
                 </AdminFilter>
                 <AdminFilter label="Mentor membership">
                   <select
-                    disabled={saving}
+                    disabled={actionsBusy}
                     value={adjustment.mentorMembership || ''}
                     onChange={(event) => updateAdjustment('mentorMembership', event.target.value)}
                   >
@@ -290,10 +300,10 @@ export default function RecommendationReviewModal({
                 </AdminFilter>
               </div>
               <div className="matching-modal-actions">
-                <button className="button button-primary" disabled={saving || !reason.trim()} type="submit">
+                <button className="button button-primary" disabled={actionsBusy || !reason.trim()} type="submit">
                   {saving ? 'Saving…' : 'Save adjustment'}
                 </button>
-                <button className="button button-secondary" disabled={saving} onClick={() => setMode('')} type="button">Cancel</button>
+                <button className="button button-secondary" disabled={actionsBusy} onClick={() => setMode('')} type="button">Cancel</button>
               </div>
             </form>
           )}

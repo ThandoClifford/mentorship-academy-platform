@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as resourceService from '../../services/resourceService.js';
+import ResourceDocumentDownload from '../../components/resources/ResourceDocumentDownload.jsx';
 import './ResourceLibraryPage.css';
 
-const resourceTypes = ['ARTICLE', 'VIDEO', 'TOOL', 'GUIDE', 'CHECKLIST', 'WORKBOOK'];
+const resourceTypes = ['ARTICLE', 'DOCUMENT', 'VIDEO', 'TOOL', 'GUIDE', 'CHECKLIST', 'WORKBOOK'];
 
 function formatLabel(value) {
   return String(value || '')
@@ -29,7 +30,7 @@ function formatDate(value) {
 
 function ResourceCard({ resource }) {
   const image = safeWebUrl(resource.image);
-  const url = safeWebUrl(resource.url);
+  const url = resource.type === 'DOCUMENT' ? '' : safeWebUrl(resource.url);
   const createdAt = formatDate(resource.createdAt);
 
   return (
@@ -50,11 +51,13 @@ function ResourceCard({ resource }) {
         {resource.description && <p className="resource-card-description">{resource.description}</p>}
         <div className="resource-card-footer">
           {createdAt && <span>Added {createdAt}</span>}
-          {url && (
+          {resource.document ? (
+            <ResourceDocumentDownload resource={resource} className="resource-card-document-button" />
+          ) : url ? (
             <a href={url} target="_blank" rel="noopener noreferrer">
               Open resource <span aria-hidden="true">↗</span>
             </a>
-          )}
+          ) : null}
         </div>
       </div>
     </article>

@@ -104,12 +104,29 @@ export async function listAdminResources() {
   return getData(await api.get('/admin/resources'));
 }
 
+function resourcePayload(data) {
+  const { documentFile, ...fields } = data;
+  if (!documentFile) return fields;
+
+  const formData = new FormData();
+  Object.entries(fields).forEach(([key, value]) => {
+    if (value === undefined || value === null) return;
+    formData.append(key, Array.isArray(value) ? JSON.stringify(value) : String(value));
+  });
+  formData.append('document', documentFile);
+  return formData;
+}
+
 export async function createAdminResource(data) {
-  return getData(await api.post('/admin/resources', data));
+  return getData(await api.post('/admin/resources', resourcePayload(data), { timeout: 120000 }));
 }
 
 export async function updateAdminResource(id, data) {
-  return getData(await api.patch(`/admin/resources/${id}`, data));
+  return getData(await api.patch(
+    `/admin/resources/${id}`,
+    resourcePayload(data),
+    { timeout: 120000 },
+  ));
 }
 
 export async function publishAdminResource(id) {

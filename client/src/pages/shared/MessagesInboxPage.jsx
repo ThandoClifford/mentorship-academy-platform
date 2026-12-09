@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as messageService from '../../services/messageService.js';
 import * as mentorshipService from '../../services/mentorshipService.js';
+import ProfileAvatar from '../../components/ProfileAvatar.jsx';
 
 const MESSAGEABLE_STATUSES = new Set(['ACCEPTED', 'ACTIVE', 'COMPLETED']);
 
@@ -114,11 +115,10 @@ export default function MessagesInboxPage({ role }) {
                 key={relationship.id}
                 to={`/${isMentor ? 'mentor' : 'mentee'}/mentorship/relationships/${relationship.id}/messages`}
               >
-                <span className="mentee-conversation-avatar" aria-hidden="true">
-                  {person?.profilePhoto
-                    ? <img src={person.profilePhoto} alt="" />
-                    : `${person?.firstName?.[0] || ''}${person?.lastName?.[0] || ''}`}
-                </span>
+                <ProfileAvatar
+                  className="mentee-conversation-avatar"
+                  user={person}
+                />
                 <span className="mentee-conversation-copy">
                   <strong>{name}</strong>
                   <span>{recentMessage?.content || `Start a conversation with ${isMentor ? 'your mentee' : 'your mentor'}.`}</span>

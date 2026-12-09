@@ -259,6 +259,17 @@ export async function establishCohortPairing(actorId, recommendation, session) {
     throw new ApiError(409, 'An administrator must adjust the approved recommendation before reassigning this pairing.');
   }
 
+  if (session) {
+    const capacityGuard = await MentorProfile.updateOne(
+      { user: mentorMembership.user._id, status: 'APPROVED' },
+      { $inc: { capacityReservationVersion: 1 } },
+      { session },
+    );
+    if (capacityGuard.matchedCount !== 1) {
+      throw new ApiError(409, 'The mentor no longer has an approved profile.');
+    }
+  }
+
   const previousRelationshipQuery = MentorshipRelationship.findOne({
     matchRecommendation: recommendation._id,
   }).sort({ createdAt: -1 });

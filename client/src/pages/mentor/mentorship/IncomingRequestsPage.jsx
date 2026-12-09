@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import * as mentorshipService from '../../../services/mentorshipService.js';
+import ProfileAvatar from '../../../components/ProfileAvatar.jsx';
 
 const statusLabels = {
   PENDING: 'Pending',
@@ -32,18 +33,7 @@ function RequestCard({ request, onAccept, onDecline, acceptingIds, decliningIds 
     <article className="request-card">
       <div className="request-card-header">
         <div className="request-mentee-info">
-          {mentee?.profilePhoto ? (
-            <img
-              className="request-avatar"
-              src={mentee.profilePhoto}
-              alt=""
-              loading="lazy"
-            />
-          ) : (
-            <div className="request-avatar placeholder" aria-hidden="true">
-              {mentee?.firstName?.[0]}{mentee?.lastName?.[0]}
-            </div>
-          )}
+          <ProfileAvatar className="request-avatar" user={mentee} />
           <div>
             <h3 className="request-mentee-name">
               {mentee?.firstName} {mentee?.lastName}

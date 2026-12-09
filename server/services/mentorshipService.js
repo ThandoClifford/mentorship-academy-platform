@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import MenteeProfile from '../models/MenteeProfile.js';
+import MentorProfile from '../models/MentorProfile.js';
 import User from '../models/User.js';
 import MentorshipRelationship, {
   MENTORSHIP_STATUSES,
@@ -9,22 +11,23 @@ import { createNotification, createNotificationsForRecipients } from './notifica
 import { getAcademySettings } from './academySettingsService.js';
 import { hasFixedCohortPairingForMentee } from './cohortPairingService.js';
 
-function toSafeUser(user) {
+function toSafeUser(user, profilePhotos) {
   return {
     id: user._id,
     firstName: user.firstName,
     lastName: user.lastName,
     email: user.email,
     role: user.role,
+    profilePhoto: profilePhotos.get(`${user.role}:${String(user._id)}`) || '',
   };
 }
 
-function toSafeRelationship(rel) {
+function toSafeRelationship(rel, profilePhotos) {
   return {
     id: rel._id,
-    mentee: rel.mentee ? toSafeUser(rel.mentee) : null,
-    mentor: rel.mentor ? toSafeUser(rel.mentor) : null,
-    requestedBy: rel.requestedBy ? toSafeUser(rel.requestedBy) : null,
+    mentee: rel.mentee ? toSafeUser(rel.mentee, profilePhotos) : null,
+    mentor: rel.mentor ? toSafeUser(rel.mentor, profilePhotos) : null,
+    requestedBy: rel.requestedBy ? toSafeUser(rel.requestedBy, profilePhotos) : null,
     requestMessage: rel.requestMessage,
     status: rel.status,
     adminApprovalStatus: rel.adminApprovalStatus || 'NOT_REQUIRED',
@@ -45,6 +48,42 @@ function toSafeRelationship(rel) {
     createdAt: rel.createdAt,
     updatedAt: rel.updatedAt,
   };
+}
+
+async function toSafeRelationships(relationships) {
+  const participants = relationships.flatMap((relationship) => [
+    relationship.mentee,
+    relationship.mentor,
+    relationship.requestedBy,
+  ]).filter((user) => user?._id && user.role);
+  const menteeIds = [...new Set(
+    participants
+      .filter((user) => user.role === 'MENTEE')
+      .map((user) => String(user._id)),
+  )];
+  const mentorIds = [...new Set(
+    participants
+      .filter((user) => user.role === 'MENTOR')
+      .map((user) => String(user._id)),
+  )];
+  const [menteeProfiles, mentorProfiles] = await Promise.all([
+    menteeIds.length
+      ? MenteeProfile.find({ user: { $in: menteeIds } }).select('user profilePhoto').lean()
+      : [],
+    mentorIds.length
+      ? MentorProfile.find({ user: { $in: mentorIds } }).select('user profilePhoto').lean()
+      : [],
+  ]);
+  const profilePhotos = new Map([
+    ...menteeProfiles.map((profile) => [`MENTEE:${String(profile.user)}`, profile.profilePhoto]),
+    ...mentorProfiles.map((profile) => [`MENTOR:${String(profile.user)}`, profile.profilePhoto]),
+  ]);
+
+  return relationships.map((relationship) => toSafeRelationship(relationship, profilePhotos));
+}
+
+async function toSafeRelationshipWithPhoto(relationship) {
+  return (await toSafeRelationships([relationship]))[0];
 }
 
 function validateStatusTransition(currentStatus, newStatus) {
@@ -153,7 +192,7 @@ export async function createMentorshipRequest(menteeId, mentorId, requestMessage
     { path: 'requestedBy', select: 'firstName lastName email role' },
   ]);
 
-  return toSafeRelationship(relationship);
+  return toSafeRelationshipWithPhoto(relationship);
 }
 
 export async function getMenteeRequests(menteeId) {
@@ -169,7 +208,7 @@ export async function getMenteeRequests(menteeId) {
     ])
     .lean();
 
-  return relationships.map(toSafeRelationship);
+  return toSafeRelationships(relationships);
 }
 
 export async function getMenteeRelationships(menteeId) {
@@ -185,7 +224,7 @@ export async function getMenteeRelationships(menteeId) {
     ])
     .lean();
 
-  return relationships.map(toSafeRelationship);
+  return toSafeRelationships(relationships);
 }
 
 export async function getMentorRequests(mentorId) {
@@ -205,7 +244,7 @@ export async function getMentorRequests(mentorId) {
     ])
     .lean();
 
-  return relationships.map(toSafeRelationship);
+  return toSafeRelationships(relationships);
 }
 
 export async function getMentorRelationships(mentorId) {
@@ -221,7 +260,7 @@ export async function getMentorRelationships(mentorId) {
     ])
     .lean();
 
-  return relationships.map(toSafeRelationship);
+  return toSafeRelationships(relationships);
 }
 
 export async function getRelationshipById(relationshipId) {
@@ -241,7 +280,7 @@ export async function getRelationshipById(relationshipId) {
     throw new ApiError(404, 'Mentorship relationship not found.');
   }
 
-  return toSafeRelationship(relationship);
+  return toSafeRelationshipWithPhoto(relationship);
 }
 
 export async function acceptMentorshipRequest(mentorId, relationshipId) {
@@ -303,7 +342,7 @@ export async function acceptMentorshipRequest(mentorId, relationshipId) {
     relatedEntityId: relationship._id,
   });
 
-  return toSafeRelationship(relationship);
+  return toSafeRelationshipWithPhoto(relationship);
 }
 
 export async function declineMentorshipRequest(mentorId, relationshipId) {
@@ -346,7 +385,7 @@ export async function declineMentorshipRequest(mentorId, relationshipId) {
     relatedEntityId: relationship._id,
   });
 
-  return toSafeRelationship(relationship);
+  return toSafeRelationshipWithPhoto(relationship);
 }
 
 export async function activateMentorship(mentorId, relationshipId) {
@@ -392,7 +431,7 @@ export async function activateMentorship(mentorId, relationshipId) {
     relatedEntityId: relationship._id,
   });
 
-  return toSafeRelationship(relationship);
+  return toSafeRelationshipWithPhoto(relationship);
 }
 
 export async function completeMentorship(userId, relationshipId) {
@@ -438,7 +477,7 @@ export async function completeMentorship(userId, relationshipId) {
     },
   );
 
-  return toSafeRelationship(relationship);
+  return toSafeRelationshipWithPhoto(relationship);
 }
 
 export async function archiveMentorship(userId, relationshipId) {
@@ -473,5 +512,5 @@ export async function archiveMentorship(userId, relationshipId) {
     { path: 'requestedBy', select: 'firstName lastName email role' },
   ]);
 
-  return toSafeRelationship(relationship);
+  return toSafeRelationshipWithPhoto(relationship);
 }

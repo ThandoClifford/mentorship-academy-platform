@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as adminService from '../../services/adminService.js';
+import ResourceDocumentDownload from '../../components/resources/ResourceDocumentDownload.jsx';
 import {
   AdminCard,
   AdminEmpty,
@@ -12,7 +13,7 @@ import {
   formatAdminDate,
 } from '../../components/admin/AdminUI.jsx';
 
-const resourceTypes = ['ARTICLE', 'VIDEO', 'TOOL', 'GUIDE', 'CHECKLIST', 'WORKBOOK'];
+const resourceTypes = ['ARTICLE', 'DOCUMENT', 'VIDEO', 'TOOL', 'GUIDE', 'CHECKLIST', 'WORKBOOK'];
 const categories = ['CAREER', 'MENTORSHIP', 'SKILLS', 'WELLBEING', 'FINANCE', 'PROGRAMME', 'GENERAL'];
 const audiences = ['ALL', 'MENTEE', 'MENTOR', 'ADMIN'];
 const emptyResource = {
@@ -26,10 +27,26 @@ const emptyResource = {
 };
 
 function ResourceForm({ initial, onSave, onCancel, saving }) {
-  const [values, setValues] = useState(initial || emptyResource);
+  const [values, setValues] = useState(initial
+    ? {
+        title: initial.title || '',
+        description: initial.description || '',
+        type: initial.type || 'ARTICLE',
+        category: initial.category || 'GENERAL',
+        url: initial.url || '',
+        image: initial.image || '',
+        audience: initial.audience || ['ALL'],
+      }
+    : { ...emptyResource });
+  const [selectedDocument, setSelectedDocument] = useState(null);
   const [formError, setFormError] = useState('');
+  const documentInput = useRef(null);
 
   function update(field, value) {
+    if (field === 'type' && value !== 'DOCUMENT') {
+      setSelectedDocument(null);
+      if (documentInput.current) documentInput.current.value = '';
+    }
     setValues((current) => ({ ...current, [field]: value }));
   }
 
@@ -46,8 +63,15 @@ function ResourceForm({ initial, onSave, onCancel, saving }) {
       setFormError('Choose at least one audience.');
       return;
     }
+    if (values.type === 'DOCUMENT' && !selectedDocument && !initial?.document) {
+      setFormError('Choose a document before saving this resource.');
+      return;
+    }
     setFormError('');
-    await onSave(values);
+    await onSave({
+      ...values,
+      documentFile: values.type === 'DOCUMENT' ? selectedDocument : null,
+    });
   }
 
   return (
@@ -73,9 +97,54 @@ function ResourceForm({ initial, onSave, onCancel, saving }) {
             {categories.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </AdminFilter>
-        <AdminFilter label="Resource URL">
-          <input type="url" maxLength={500} value={values.url} onChange={(event) => update('url', event.target.value)} placeholder="https://" />
-        </AdminFilter>
+        {values.type === 'DOCUMENT' ? (
+          <div className="admin-filter resource-document-filter">
+            <span>Document</span>
+            <div className="resource-document-picker">
+              <input
+                ref={documentInput}
+                className="resource-document-input"
+                type="file"
+                aria-label="Choose a resource document"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+                onChange={(event) => {
+                  setSelectedDocument(event.target.files?.[0] || null);
+                  event.target.value = '';
+                  setFormError('');
+                }}
+              />
+              <button
+                className="button button-secondary"
+                type="button"
+                disabled={saving}
+                onClick={() => documentInput.current?.click()}
+              >
+                {selectedDocument || initial?.document ? 'Replace Document' : 'Choose File'}
+              </button>
+              {selectedDocument ? (
+                <span className="resource-document-filename">
+                  Selected: {selectedDocument.name} ({(selectedDocument.size / (1024 * 1024)).toFixed(2)} MB)
+                </span>
+              ) : initial?.document ? (
+                <>
+                  <span className="resource-document-filename">
+                    Current: {initial.document.originalFilename} ({(initial.document.size / (1024 * 1024)).toFixed(2)} MB)
+                  </span>
+                  <ResourceDocumentDownload
+                    resource={initial}
+                    className="admin-text-button resource-document-current-link"
+                  />
+                </>
+              ) : (
+                <span className="resource-document-help">PDF, DOC, DOCX, XLS, XLSX, PPT, or PPTX</span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <AdminFilter label="Resource URL">
+            <input type="url" maxLength={500} value={values.url} onChange={(event) => update('url', event.target.value)} placeholder="https://" />
+          </AdminFilter>
+        )}
         <AdminFilter label="Image URL">
           <input type="url" maxLength={500} value={values.image} onChange={(event) => update('image', event.target.value)} placeholder="Optional" />
         </AdminFilter>
@@ -246,11 +315,22 @@ export default function AdminResourcesPage() {
                   </div>
                   <h3>{resource.title}</h3>
                   <p>{resource.description || 'No description provided.'}</p>
+                  {resource.document && (
+                    <p className="resource-admin-document-name">
+                      Document: {resource.document.originalFilename}
+                    </p>
+                  )}
                   <div className="resource-admin-meta">
                     <span>Audience: {resource.audience?.join(', ') || 'ALL'}</span>
                     <span>Updated {formatAdminDate(resource.updatedAt)}</span>
                   </div>
                   <div className="admin-action-row">
+                    {resource.document && (
+                      <ResourceDocumentDownload
+                        resource={resource}
+                        className="button button-secondary"
+                      />
+                    )}
                     <button className="button button-secondary" type="button" disabled={processingId === resource.id} onClick={() => { setEditing(resource); setCreating(false); setNotice(''); }}>
                       Edit
                     </button>

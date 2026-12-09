@@ -12,8 +12,13 @@ import MenteeProfile from '../models/MenteeProfile.js';
 import MentorProfile from '../models/MentorProfile.js';
 import MentorshipRelationship from '../models/MentorshipRelationship.js';
 import User, { USER_ROLES } from '../models/User.js';
-import { generateRecommendationsForCohort } from '../services/cohortMatchingService.js';
+import { validateAIMatchingConfiguration } from '../config/aiMatching.js';
 import {
+  generateRecommendationsForCohort,
+  reanalyzeRecommendationForCohort,
+} from '../services/cohortMatchingService.js';
+import {
+  adjustRecommendation,
   approveRecommendation,
   createRecommendation,
   rejectRecommendation,
@@ -76,8 +81,8 @@ async function createScenario({
   return { cohort, memberships };
 }
 
-async function run(cohort) {
-  return generateRecommendationsForCohort(cohort._id, fixture.admin._id);
+async function run(cohort, options) {
+  return generateRecommendationsForCohort(cohort._id, fixture.admin._id, options);
 }
 
 before(async () => {
@@ -264,10 +269,15 @@ test('excludes removed memberships and inactive mentee accounts', async () => {
     mentees: [fixture.inactiveMentee],
     mentors: [{ ...fixture.mentor, membershipStatus: 'REMOVED' }],
   });
-  const summary = await run(cohort);
+  let analyzed = 0;
+  const summary = await run(cohort, {
+    aiEnabled: true,
+    analyzer: async () => { analyzed += 1; },
+  });
   assert.equal(summary.eligibleMentees, 0);
   assert.equal(summary.eligibleMentors, 0);
   assert.equal(summary.recommendationsCreated, 0);
+  assert.equal(analyzed, 0);
 });
 
 test('uses mentor capacity and existing availability data', async () => {
@@ -292,6 +302,112 @@ test('uses mentor capacity and existing availability data', async () => {
   ));
   assert.equal(recommendation.scoreBreakdown.availability, 100);
   assert.equal(recommendation.scoreBreakdown.availabilitySlots, 100);
+});
+
+test('does not send candidates to AI when mentor capacity excludes them', async () => {
+  await AcademySettings.updateOne({ key: 'academy' }, { $set: { maxMenteesPerMentor: 1 } });
+  try {
+    const { cohort } = await createScenario({
+      mentees: [fixture.mentee],
+      mentors: [fixture.mentor],
+    });
+    const capacityMentee = await createUser('capacity-reservation', USER_ROLES.MENTEE);
+    await MentorshipRelationship.create({
+      mentee: capacityMentee._id,
+      mentor: fixture.mentor.user._id,
+      requestedBy: capacityMentee._id,
+      status: 'ACTIVE',
+    });
+    let analyzed = 0;
+    const summary = await run(cohort, {
+      aiEnabled: true,
+      analyzer: async () => { analyzed += 1; },
+    });
+
+    assert.equal(analyzed, 0);
+    assert.equal(summary.recommendationsCreated, 0);
+  } finally {
+    await AcademySettings.updateOne({ key: 'academy' }, { $set: { maxMenteesPerMentor: 10 } });
+  }
+});
+
+test('AI failure persists an explicit status and falls back to the deterministic score', async () => {
+  const { cohort } = await createScenario();
+  const summary = await run(cohort, {
+    aiEnabled: true,
+    analyzer: async () => {
+      const error = new Error('Provider unavailable');
+      error.code = 'AI_PROVIDER_ERROR';
+      throw error;
+    },
+  });
+  const recommendation = await MatchRecommendation.findOne({
+    cohort: cohort._id,
+    matchingRun: summary.matchingRun,
+  }).lean();
+
+  assert.equal(summary.aiAnalysisFailures, 1);
+  assert.equal(recommendation.aiAnalysis.status, 'AI_ANALYSIS_FAILED');
+  assert.equal(recommendation.aiAnalysis.errorCode, 'AI_PROVIDER_ERROR');
+  assert.equal(recommendation.compatibilityScore, recommendation.scoreBreakdown.deterministic);
+  assert.equal(recommendation.reviewStatus, 'PENDING');
+  assert.equal(await MentorshipRelationship.countDocuments({ cohort: cohort._id }), 0);
+});
+
+test('timeout and malformed AI responses fall back to deterministic recommendations', async () => {
+  for (const errorCode of ['AI_TIMEOUT', 'AI_RESPONSE_INVALID']) {
+    const { cohort } = await createScenario();
+    const summary = await run(cohort, {
+      aiEnabled: true,
+      analyzer: async () => {
+        const error = new Error(`Simulated ${errorCode}`);
+        error.code = errorCode;
+        throw error;
+      },
+    });
+    const recommendation = await MatchRecommendation.findOne({
+      cohort: cohort._id,
+      matchingRun: summary.matchingRun,
+    }).lean();
+    assert.equal(recommendation.aiAnalysis.status, 'AI_ANALYSIS_FAILED');
+    assert.equal(recommendation.aiAnalysis.errorCode, errorCode);
+    assert.equal(recommendation.compatibilityScore, recommendation.scoreBreakdown.deterministic);
+    assert.equal(recommendation.reviewStatus, 'PENDING');
+  }
+});
+
+test('successful AI analysis combines scores but leaves the recommendation pending and creates no relationship', async () => {
+  const { cohort } = await createScenario();
+  const summary = await run(cohort, {
+    aiEnabled: true,
+    analyzer: async ({ deterministicScore }) => ({
+      analysis: {
+        compatibilityScore: 100,
+        confidence: 90,
+        strengths: ['Strong expertise alignment.'],
+        developmentOpportunities: ['Explore leadership skills.'],
+        sharedInterests: ['Product strategy'],
+        reason: 'The profiles align on product leadership.',
+      },
+      combinedScore: Math.round(deterministicScore * 0.4 + 100 * 0.6),
+      provider: 'openai',
+      model: 'test-model',
+      generatedAt: new Date(),
+      promptVersion: 'test-prompt',
+    }),
+  });
+  const recommendation = await MatchRecommendation.findOne({
+    cohort: cohort._id,
+    matchingRun: summary.matchingRun,
+  }).lean();
+
+  assert.equal(recommendation.aiAnalysis.status, 'AI_ANALYSIS_SUCCEEDED');
+  assert.equal(recommendation.aiAnalysis.compatibilityScore, 100);
+  assert.equal(recommendation.compatibilityScore, Math.round(
+    recommendation.scoreBreakdown.deterministic * 0.4 + 100 * 0.6,
+  ));
+  assert.equal(recommendation.reviewStatus, 'PENDING');
+  assert.equal(await MentorshipRelationship.countDocuments({ cohort: cohort._id }), 0);
 });
 
 test('reserves capacity for approved recommendations in ongoing cohorts', async () => {
@@ -414,4 +530,186 @@ test('generation does not create mentorship relationships', async () => {
   const { cohort } = await createScenario();
   await run(cohort);
   assert.equal(await MentorshipRelationship.countDocuments({ cohort: cohort._id }), 0);
+});
+
+test('only analyzes the deterministic top-N candidates for each mentee', async () => {
+  const originalLimit = process.env.AI_MATCHING_MAX_CANDIDATES;
+  process.env.AI_MATCHING_MAX_CANDIDATES = '2';
+  try {
+    const additionalMentors = await Promise.all(Array.from({ length: 5 }, async (_, index) => {
+      const user = await createUser(`shortlist-mentor-${index}`, USER_ROLES.MENTOR);
+      const profile = await MentorProfile.create({
+        user: user._id,
+        status: 'APPROVED',
+        jobTitle: 'Product Director',
+        industry: 'Technology',
+        location: 'Johannesburg',
+        yearsOfExperience: 12,
+        expertise: ['Product strategy'],
+        skills: ['Product strategy', 'Leadership'],
+        specialisations: ['Product'],
+        experienceAreas: ['Leadership'],
+        mentorshipAreas: ['Leadership', 'Product'],
+        availability: {
+          days: ['MONDAY'],
+          timeZone: 'Africa/Johannesburg',
+          timeSlots: [{ start: '09:00', end: '12:00' }],
+        },
+      });
+      return { user, profile };
+    }));
+    const { cohort } = await createScenario({
+      mentees: [fixture.mentee],
+      mentors: [fixture.mentor, fixture.otherMentor, ...additionalMentors],
+    });
+    let analyzed = 0;
+    const summary = await run(cohort, {
+      aiEnabled: true,
+      analyzer: async ({ deterministicScore }) => {
+        analyzed += 1;
+        return {
+          analysis: {
+            compatibilityScore: 90,
+            confidence: 90,
+            strengths: ['Shared expertise'],
+            developmentOpportunities: ['Leadership'],
+            sharedInterests: ['Product'],
+            reason: 'Strong alignment.',
+          },
+          combinedScore: Math.round(deterministicScore * 0.4 + 90 * 0.6),
+          provider: 'openai',
+          model: 'test-model',
+          generatedAt: new Date(),
+          promptVersion: 'test-prompt',
+        };
+      },
+    });
+
+    assert.equal(analyzed, 2);
+    const recommendation = await MatchRecommendation.findOne({
+      cohort: cohort._id,
+      matchingRun: summary.matchingRun,
+    }).lean();
+    assert.equal(recommendation.aiAnalysis.shortlistedForAI, true);
+    assert.equal(recommendation.aiAnalysis.analysisSource, 'COHORT_SHORTLIST');
+    assert.ok(recommendation.aiAnalysis.candidateRankBeforeAI <= 2);
+    assert.equal(recommendation.aiAnalysis.deterministicScoreBeforeAI, recommendation.scoreBreakdown.deterministic);
+  } finally {
+    if (originalLimit === undefined) delete process.env.AI_MATCHING_MAX_CANDIDATES;
+    else process.env.AI_MATCHING_MAX_CANDIDATES = originalLimit;
+  }
+});
+
+test('allows an adjusted candidate to be re-analyzed without approving or creating a relationship', async () => {
+  const original = {
+    enabled: process.env.AI_MATCHING_ENABLED,
+    provider: process.env.AI_PROVIDER,
+    apiKey: process.env.OPENAI_API_KEY,
+    model: process.env.AI_MATCHING_MODEL,
+  };
+  try {
+    process.env.AI_MATCHING_ENABLED = 'true';
+    process.env.AI_PROVIDER = 'openai';
+    process.env.OPENAI_API_KEY = 'test-only-key';
+    process.env.AI_MATCHING_MODEL = 'test-model';
+    validateAIMatchingConfiguration({ logger: { warn() {} } });
+
+    const { cohort, memberships } = await createScenario({
+      mentees: [fixture.mentee],
+      mentors: [fixture.mentor, fixture.otherMentor],
+    });
+    const menteeMembership = memberships.find(({ participantRole }) => participantRole === 'MENTEE');
+    const mentorMemberships = memberships.filter(({ participantRole }) => participantRole === 'MENTOR');
+    const recommendation = await createRecommendation({
+      cohort: cohort._id,
+      menteeMembership: menteeMembership._id,
+      mentorMembership: mentorMemberships[0]._id,
+      matchingRun: crypto.randomUUID(),
+      compatibilityScore: 80,
+      scoreBreakdown: { deterministic: 80 },
+      reasons: ['Existing deterministic result.'],
+    });
+    await adjustRecommendation(fixture.admin._id, cohort._id, recommendation.id, {
+      reason: 'Administrator selected another eligible mentor.',
+      mentorMembership: String(mentorMemberships[1]._id),
+    });
+    let analyzed = 0;
+    const reanalyzed = await reanalyzeRecommendationForCohort(
+      cohort._id,
+      recommendation.id,
+      fixture.admin._id,
+      {
+        analyzer: async ({ deterministicScore }) => {
+          analyzed += 1;
+          return {
+            analysis: {
+              compatibilityScore: 90,
+              confidence: 90,
+              strengths: ['Shared expertise'],
+              developmentOpportunities: ['Leadership'],
+              sharedInterests: ['Product'],
+              reason: 'Strong alignment.',
+            },
+            combinedScore: Math.round(deterministicScore * 0.4 + 90 * 0.6),
+            provider: 'openai',
+            model: 'test-model',
+            generatedAt: new Date(),
+            promptVersion: 'test-prompt',
+          };
+        },
+      },
+    );
+    assert.equal(analyzed, 1);
+    assert.equal(reanalyzed.aiAnalysis.status, 'AI_ANALYSIS_SUCCEEDED');
+    assert.equal(reanalyzed.aiAnalysis.analysisSource, 'ADMIN_REANALYSIS');
+    assert.equal(reanalyzed.reviewStatus, 'ADJUSTED');
+    assert.equal(await MentorshipRelationship.countDocuments({ cohort: cohort._id }), 0);
+  } finally {
+    for (const [field, value] of Object.entries({
+      AI_MATCHING_ENABLED: original.enabled,
+      AI_PROVIDER: original.provider,
+      OPENAI_API_KEY: original.apiKey,
+      AI_MATCHING_MODEL: original.model,
+    })) {
+      if (value === undefined) delete process.env[field];
+      else process.env[field] = value;
+    }
+  }
+});
+
+test('AI enabled with a missing API key falls back to deterministic recommendations', async () => {
+  const original = {
+    enabled: process.env.AI_MATCHING_ENABLED,
+    provider: process.env.AI_PROVIDER,
+    apiKey: process.env.OPENAI_API_KEY,
+    model: process.env.AI_MATCHING_MODEL,
+  };
+  try {
+    process.env.AI_MATCHING_ENABLED = 'true';
+    process.env.AI_PROVIDER = 'openai';
+    process.env.OPENAI_API_KEY = '';
+    process.env.AI_MATCHING_MODEL = 'test-model';
+    validateAIMatchingConfiguration({ logger: { warn() {} } });
+
+    const { cohort } = await createScenario();
+    let analyzed = 0;
+    const summary = await run(cohort, { analyzer: async () => { analyzed += 1; } });
+    const recommendation = await MatchRecommendation.findOne({
+      cohort: cohort._id,
+      matchingRun: summary.matchingRun,
+    }).lean();
+    assert.equal(analyzed, 0);
+    assert.equal(recommendation.aiAnalysis.status, 'DETERMINISTIC_ONLY');
+    assert.equal(recommendation.compatibilityScore, recommendation.scoreBreakdown.deterministic);
+  } finally {
+    for (const [field, value] of Object.entries({
+      AI_MATCHING_ENABLED: original.enabled,
+      AI_PROVIDER: original.provider,
+      OPENAI_API_KEY: original.apiKey,
+      AI_MATCHING_MODEL: original.model,
+    })) {
+      if (value === undefined) delete process.env[field];
+      else process.env[field] = value;
+    }
+  }
 });

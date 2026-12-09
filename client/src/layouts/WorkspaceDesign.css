@@ -22,19 +22,6 @@
   background: transparent;
 }
 
-.workspace-shell--standard .workspace-brand .brand-mark {
-  border-radius: 11px;
-  background: var(--pink);
-}
-
-.workspace-shell--standard .workspace-brand .brand-name strong {
-  color: #fff;
-}
-
-.workspace-shell--standard .workspace-brand .brand-name > span {
-  color: #c9b4c1;
-}
-
 .workspace-shell--standard .workspace-nav-grouped {
   display: flex;
   flex-direction: column;
@@ -184,6 +171,12 @@
   color: var(--plum);
   font-size: 11px;
   font-weight: 800;
+}
+
+.workspace-user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .workspace-user-copy {

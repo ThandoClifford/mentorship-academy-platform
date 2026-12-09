@@ -1,4 +1,5 @@
 import './config/env.js';
+import { validateAIMatchingConfiguration } from './config/aiMatching.js';
 import cors from 'cors';
 import express from 'express';
 import { connectDatabase, isDatabaseConfigured } from './config/database.js';
@@ -30,6 +31,7 @@ import adminRoutes from './routes/adminRoutes.js';
 import cohortRoutes from './routes/cohortRoutes.js';
 import platformRoutes from './routes/platformRoutes.js';
 import maintenanceGuard from './middleware/maintenanceGuard.js';
+import { profilePhotoUploadDirectory } from './utils/profilePhotoStorage.js';
 
 const app = express();
 const port = Number(process.env.PORT) || 5000;
@@ -37,9 +39,19 @@ const clientOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
 
 app.use(cors({ origin: clientOrigin }));
 app.use(express.json({ limit: '10kb' }));
+app.use(healthRoutes);
 app.use('/api', healthRoutes);
 app.use('/api', platformRoutes);
 app.use('/api', maintenanceGuard);
+app.use(
+  '/api/uploads/profile-photos',
+  express.static(profilePhotoUploadDirectory, {
+    fallthrough: false,
+    index: false,
+    maxAge: '1y',
+    immutable: true,
+  }),
+);
 app.use('/api/auth', authRoutes);
 app.use('/api/mentee', menteeProfileRoutes);
 app.use('/api/mentor', mentorProfileRoutes);
@@ -72,13 +84,14 @@ app.use((request, response) => {
 app.use(errorHandler);
 
 async function startServer() {
+  validateAIMatchingConfiguration();
   if (isDatabaseConfigured()) {
     await connectDatabase();
   } else {
     console.info('MONGO_URI is not configured; starting without MongoDB.');
   }
 
-  app.listen(port, () => {
+  app.listen(port, '0.0.0.0', () => {
     console.info(`Mentorship Academy API listening on http://localhost:${port}`);
   });
 }
