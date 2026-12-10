@@ -5,6 +5,7 @@ import {
   login,
   register,
   registerAdmin,
+  registerAdditionalAdmin,
 } from '../controllers/authController.js';
 import authRoutes from '../routes/authRoutes.js';
 import ApiError from '../utils/ApiError.js';
@@ -49,7 +50,7 @@ async function createHashedUser(data) {
 }
 
 function createModels() {
-  const state = { users: [], signupLock: false };
+  const state = { users: [], signupLocks: new Set() };
   const userModel = {
     exists(filter) {
       const found = filter.role
@@ -73,18 +74,20 @@ function createModels() {
     },
   };
   const signupLockModel = {
-    exists() {
-      return queryResult(state.signupLock ? { _id: 'initial-admin' } : null);
+    exists(filter) {
+      return queryResult(
+        state.signupLocks.has(filter._id) ? { _id: filter._id } : null,
+      );
     },
-    async create(_input, { session } = {}) {
+    async create([lock], { session } = {}) {
       assert.ok(session);
-      if (state.signupLock) {
+      if (state.signupLocks.has(lock._id)) {
         const error = new Error('Duplicate signup lock.');
         error.code = 11000;
         error.keyPattern = { _id: 1 };
         throw error;
       }
-      state.signupLock = true;
+      state.signupLocks.add(lock._id);
     },
   };
   const startSession = async () => ({
@@ -108,6 +111,7 @@ test('auth routes retain admin signup and do not register the retired bootstrap 
     .map((layer) => layer.route.path);
 
   assert.ok(postPaths.includes('/admin-signup'));
+  assert.ok(postPaths.includes('/admin-signup/additional'));
   assert.equal(postPaths.includes('/bootstrap-admin'), false);
 });
 
@@ -164,7 +168,7 @@ test('valid invitation creates and automatically authenticates the initial admin
   assert.equal(response.body.user.email, 'admin@example.test');
   assert.equal(await state.users[0].comparePassword(testPassword), true);
   assert.notEqual(state.users[0].password, testPassword);
-  assert.equal(state.signupLock, true);
+  assert.ok(state.signupLocks.has('initial-admin'));
   assert.equal(JSON.parse(Buffer.from(response.body.token.split('.')[1], 'base64url')).role, USER_ROLES.ADMIN);
 
   const loginResponse = createResponse();
@@ -207,12 +211,12 @@ test('invalid invitation is rejected before creating a user or consuming the inv
   );
 
   assert.equal(state.users.length, 0);
-  assert.equal(state.signupLock, false);
+  assert.equal(state.signupLocks.size, 0);
 });
 
 test('a successfully used invitation cannot register another administrator', async () => {
   const { state, userModel, signupLockModel, startSession } = createModels();
-  state.signupLock = true;
+  state.signupLocks.add('initial-admin');
 
   await assert.rejects(
     registerAdmin(
@@ -282,7 +286,7 @@ test('administrator signup does not duplicate an existing account or consume the
   );
 
   assert.equal(state.users.length, 1);
-  assert.equal(state.signupLock, false);
+  assert.equal(state.signupLocks.size, 0);
 });
 
 test('existing administrator is preserved and signup lock commits against concurrent attempts', async () => {
@@ -329,8 +333,182 @@ test('existing administrator is preserved and signup lock commits against concur
   assert.ok(errors.every((error) => error instanceof ApiError && error.statusCode === 409));
   assert.ok(errors.some((error) => /administrator already exists/i.test(error.message)));
   assert.ok(errors.some((error) => /invitation has already been used/i.test(error.message)));
-  assert.equal(state.signupLock, true);
+  assert.ok(state.signupLocks.has('initial-admin'));
   assert.equal(state.users.length, 1);
   assert.equal(state.users[0], existingAdmin);
   assert.equal(existingAdmin.password, testPassword);
+});
+
+function createExistingAdmin(state) {
+  const user = new User({
+    firstName: 'Existing',
+    lastName: 'Administrator',
+    email: 'existing-admin@example.test',
+    password: testPassword,
+    role: USER_ROLES.ADMIN,
+  });
+  state.users.push(user);
+  return user;
+}
+
+function createAdditionalAdminRequest(email, code = invitationCode) {
+  return {
+    body: {
+      firstName: 'Additional',
+      lastName: 'Administrator',
+      email,
+      password: testPassword,
+      invitationCode: code,
+    },
+  };
+}
+
+function getAdditionalSignupDependencies(models) {
+  return {
+    ...models,
+    configuredInvitationCode: invitationCode,
+    databaseConnected: () => true,
+  };
+}
+
+test('additional administrator signup accepts a valid one-time invitation', async () => {
+  const models = createModels();
+  const existingAdmin = createExistingAdmin(models.state);
+  const response = createResponse();
+
+  await registerAdditionalAdmin(
+    createAdditionalAdminRequest('additional@example.test'),
+    response,
+    getAdditionalSignupDependencies(models),
+  );
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.body.user.role, USER_ROLES.ADMIN);
+  assert.equal(response.body.user.email, 'additional@example.test');
+  assert.equal(models.state.users.length, 2);
+  assert.equal(models.state.users[0], existingAdmin);
+  assert.notEqual(models.state.users[1].password, testPassword);
+  assert.equal(await models.state.users[1].comparePassword(testPassword), true);
+  assert.equal(models.state.signupLocks.size, 1);
+});
+
+test('additional administrator signup rejects an invalid invitation', async () => {
+  const models = createModels();
+  createExistingAdmin(models.state);
+
+  await assert.rejects(
+    registerAdditionalAdmin(
+      createAdditionalAdminRequest('additional@example.test', 'invalid invitation'),
+      createResponse(),
+      getAdditionalSignupDependencies(models),
+    ),
+    (error) => error instanceof ApiError && error.statusCode === 403,
+  );
+
+  assert.equal(models.state.users.length, 1);
+  assert.equal(models.state.signupLocks.size, 0);
+});
+
+test('additional administrator invitation cannot create the first administrator', async () => {
+  const models = createModels();
+
+  await assert.rejects(
+    registerAdditionalAdmin(
+      createAdditionalAdminRequest('additional@example.test'),
+      createResponse(),
+      getAdditionalSignupDependencies(models),
+    ),
+    (error) => (
+      error instanceof ApiError &&
+      error.statusCode === 409 &&
+      /initial administrator must exist/i.test(error.message)
+    ),
+  );
+
+  assert.equal(models.state.users.length, 0);
+  assert.equal(models.state.signupLocks.size, 0);
+});
+
+test('an additional administrator invitation cannot be reused', async () => {
+  const models = createModels();
+  createExistingAdmin(models.state);
+  const dependencies = getAdditionalSignupDependencies(models);
+
+  await registerAdditionalAdmin(
+    createAdditionalAdminRequest('additional@example.test'),
+    createResponse(),
+    dependencies,
+  );
+
+  await assert.rejects(
+    registerAdditionalAdmin(
+      createAdditionalAdminRequest('second-additional@example.test'),
+      createResponse(),
+      dependencies,
+    ),
+    (error) => (
+      error instanceof ApiError &&
+      error.statusCode === 409 &&
+      /already been used/i.test(error.message)
+    ),
+  );
+
+  assert.equal(models.state.users.length, 2);
+  assert.equal(models.state.signupLocks.size, 1);
+});
+
+test('additional administrator signup rejects duplicate emails without consuming the invitation', async () => {
+  const models = createModels();
+  createExistingAdmin(models.state);
+  models.state.users.push(new User({
+    firstName: 'Existing',
+    lastName: 'Mentee',
+    email: 'existing@example.test',
+    password: testPassword,
+    role: USER_ROLES.MENTEE,
+  }));
+
+  await assert.rejects(
+    registerAdditionalAdmin(
+      createAdditionalAdminRequest('EXISTING@example.test'),
+      createResponse(),
+      getAdditionalSignupDependencies(models),
+    ),
+    (error) => (
+      error instanceof ApiError &&
+      error.statusCode === 409 &&
+      /account with this email already exists/i.test(error.message)
+    ),
+  );
+
+  assert.equal(models.state.users.length, 2);
+  assert.equal(models.state.signupLocks.size, 0);
+});
+
+test('concurrent additional administrator requests consume a shared invitation only once', async () => {
+  const models = createModels();
+  const existingAdmin = createExistingAdmin(models.state);
+  const dependencies = getAdditionalSignupDependencies(models);
+  const results = await Promise.allSettled([
+    registerAdditionalAdmin(
+      createAdditionalAdminRequest('first-additional@example.test'),
+      createResponse(),
+      dependencies,
+    ),
+    registerAdditionalAdmin(
+      createAdditionalAdminRequest('second-additional@example.test'),
+      createResponse(),
+      dependencies,
+    ),
+  ]);
+  const fulfilled = results.filter((result) => result.status === 'fulfilled');
+  const rejected = results.filter((result) => result.status === 'rejected');
+
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.statusCode, 409);
+  assert.equal(models.state.users.length, 2);
+  assert.equal(models.state.users[0], existingAdmin);
+  assert.equal(models.state.users[1].role, USER_ROLES.ADMIN);
+  assert.equal(models.state.signupLocks.size, 1);
 });

@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 
-export default function AdminSignupPage() {
-  const { registerAdmin } = useAuth();
+export default function AdminSignupPage({ additional = false }) {
+  const { registerAdmin, registerAdditionalAdmin } = useAuth();
+  const submitRegistration = additional ? registerAdditionalAdmin : registerAdmin;
   const navigate = useNavigate();
   const [form, setForm] = useState({
     firstName: '',
@@ -34,7 +35,7 @@ export default function AdminSignupPage() {
 
     setIsSubmitting(true);
     try {
-      await registerAdmin({
+      await submitRegistration({
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         email: form.email.trim(),
@@ -55,10 +56,18 @@ export default function AdminSignupPage() {
   return (
     <section className="auth-page">
       <div className="auth-card">
-        <span className="eyebrow">Administrator access</span>
-        <h1>Create the administrator account</h1>
+        <span className="eyebrow">
+          {additional ? 'Additional administrator access' : 'Administrator access'}
+        </span>
+        <h1>
+          {additional
+            ? 'Register an additional administrator'
+            : 'Create the administrator account'}
+        </h1>
         <p className="auth-intro">
-          Registration requires a one-time invitation. The invitation cannot be reused.
+          {additional
+            ? 'An existing administrator must be registered. This invitation can be used once.'
+            : 'Registration requires a one-time invitation. The invitation cannot be reused.'}
         </p>
         {error && (
           <p className="auth-error" role="alert">
@@ -130,9 +139,20 @@ export default function AdminSignupPage() {
             type="submit"
             disabled={isSubmitting}
           >
-            {isSubmitting ? 'Creating administrator…' : 'Create administrator'}
+            {isSubmitting
+              ? 'Creating administrator…'
+              : additional
+                ? 'Register additional administrator'
+                : 'Create administrator'}
           </button>
         </form>
+        <p className="auth-switch">
+          {additional ? (
+            <Link to="/admin-signup">Initial administrator signup</Link>
+          ) : (
+            <Link to="/admin-signup/additional">Additional administrator signup</Link>
+          )}
+        </p>
         <p className="auth-switch">
           <Link to="/login">Return to log in</Link>
         </p>

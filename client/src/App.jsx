@@ -82,6 +82,14 @@ export default function App() {
           }
         />
         <Route
+          path="admin-signup/additional"
+          element={
+            <GuestOnlyRoute>
+              <AdminSignupPage additional />
+            </GuestOnlyRoute>
+          }
+        />
+        <Route
           path="admin-signup"
           element={
             <GuestOnlyRoute>
@@ -90,7 +98,7 @@ export default function App() {
           }
         />
         {publicRoutes
-          .filter((page) => !['login', 'register', 'mentor/register', 'admin-signup'].includes(page.path))
+          .filter((page) => !['login', 'register', 'mentor/register', 'admin-signup', 'admin-signup/additional'].includes(page.path))
           .map((page) => (
             <Route
               key={page.path}

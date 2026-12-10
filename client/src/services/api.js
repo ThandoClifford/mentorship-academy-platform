@@ -5,6 +5,7 @@ const authSubmissionPaths = [
   '/auth/login',
   '/auth/register',
   '/auth/admin-signup',
+  '/auth/admin-signup/additional',
 ];
 
 const api = axios.create({

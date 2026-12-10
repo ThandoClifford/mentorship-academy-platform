@@ -77,6 +77,53 @@ function isValidInvitationCode(code, configuredCode) {
   );
 }
 
+function getAdditionalInvitationLockId(invitationCode) {
+  return `additional-admin-${getInvitationCodeDigest(invitationCode).toString('hex')}`;
+}
+
+function readAdminSignupDetails(body, configuredInvitationCode) {
+  const {
+    firstName,
+    lastName,
+    email,
+    password,
+    invitationCode,
+  } = body ?? {};
+
+  validateName(firstName, 'First name');
+  validateName(lastName, 'Last name');
+  validateEmail(email);
+  validatePassword(password);
+
+  if (
+    typeof invitationCode !== 'string' ||
+    invitationCode.length === 0 ||
+    invitationCode.length > invitationCodeMaximumLength
+  ) {
+    throw new ApiError(400, 'Please provide a valid administrator invitation code.', {
+      invitationCode: 'An invitation code is required.',
+    });
+  }
+
+  if (
+    typeof configuredInvitationCode !== 'string' ||
+    Buffer.byteLength(configuredInvitationCode, 'utf8') < invitationCodeMinimumBytes
+  ) {
+    throw new ApiError(503, 'Administrator registration is not configured.');
+  }
+
+  if (!isValidInvitationCode(invitationCode, configuredInvitationCode)) {
+    throw new ApiError(403, 'The administrator invitation code is invalid or has expired.');
+  }
+
+  return {
+    firstName: firstName.trim(),
+    lastName: lastName.trim(),
+    email: normalizeEmail(email),
+    password,
+  };
+}
+
 function toSafeUser(user) {
   return {
     id: user.id,
@@ -134,7 +181,7 @@ export async function register(
   });
 }
 
-export async function registerAdmin(
+async function registerAdminWithInvitation(
   request,
   response,
   {
@@ -142,46 +189,19 @@ export async function registerAdmin(
     signupLockModel = AdminSignupLock,
     databaseConnected = isDatabaseConnected,
     startSession = () => mongoose.startSession(),
-    configuredInvitationCode = process.env.ADMIN_SIGNUP_INVITATION_CODE,
+    configuredInvitationCode,
+    invitationLockId,
+    requireExistingAdmin,
+    lockAndRejectIfAdminExists,
   } = {},
 ) {
-  const {
-    firstName,
-    lastName,
-    email,
-    password,
-    invitationCode,
-  } = request.body ?? {};
-
-  validateName(firstName, 'First name');
-  validateName(lastName, 'Last name');
-  validateEmail(email);
-  validatePassword(password);
-
-  if (
-    typeof invitationCode !== 'string' ||
-    invitationCode.length === 0 ||
-    invitationCode.length > invitationCodeMaximumLength
-  ) {
-    throw new ApiError(400, 'Please provide a valid administrator invitation code.', {
-      invitationCode: 'An invitation code is required.',
-    });
-  }
-
-  if (
-    typeof configuredInvitationCode !== 'string' ||
-    Buffer.byteLength(configuredInvitationCode, 'utf8') < invitationCodeMinimumBytes
-  ) {
-    throw new ApiError(503, 'Administrator registration is not configured.');
-  }
-
-  if (!isValidInvitationCode(invitationCode, configuredInvitationCode)) {
-    throw new ApiError(403, 'The administrator invitation code is invalid or has expired.');
-  }
+  const account = readAdminSignupDetails(
+    request.body,
+    configuredInvitationCode,
+  );
 
   requireDatabase(databaseConnected);
 
-  const normalizedEmail = normalizeEmail(email);
   const session = await startSession();
   let user;
   let token;
@@ -190,7 +210,7 @@ export async function registerAdmin(
   try {
     await session.withTransaction(async () => {
       const usedInvitation = await signupLockModel
-        .exists({ _id: initialAdminLockId })
+        .exists({ _id: invitationLockId })
         .session(session);
       if (usedInvitation) {
         throw new ApiError(409, 'The administrator invitation has already been used.');
@@ -199,9 +219,13 @@ export async function registerAdmin(
       const existingAdmin = await userModel
         .exists({ role: USER_ROLES.ADMIN })
         .session(session);
-      if (existingAdmin) {
+      if (requireExistingAdmin && !existingAdmin) {
+        throw new ApiError(409, 'An initial administrator must exist before registering another administrator.');
+      }
+
+      if (lockAndRejectIfAdminExists && existingAdmin) {
         await signupLockModel.create(
-          [{ _id: initialAdminLockId, usedAt: new Date() }],
+          [{ _id: invitationLockId, usedAt: new Date() }],
           { session },
         );
         existingAdminFound = true;
@@ -209,23 +233,23 @@ export async function registerAdmin(
       }
 
       const existingUser = await userModel
-        .exists({ email: normalizedEmail })
+        .exists({ email: account.email })
         .session(session);
       if (existingUser) {
         throw new ApiError(409, 'An account with this email already exists.');
       }
 
       await signupLockModel.create(
-        [{ _id: initialAdminLockId, usedAt: new Date() }],
+        [{ _id: invitationLockId, usedAt: new Date() }],
         { session },
       );
       [user] = await userModel.create(
         [
           {
-            firstName: firstName.trim(),
-            lastName: lastName.trim(),
-            email: normalizedEmail,
-            password,
+            firstName: account.firstName,
+            lastName: account.lastName,
+            email: account.email,
+            password: account.password,
             role: USER_ROLES.ADMIN,
           },
         ],
@@ -252,6 +276,35 @@ export async function registerAdmin(
   response.status(201).json({
     token,
     user: toSafeUser(user),
+  });
+}
+
+export async function registerAdmin(request, response, dependencies = {}) {
+  const configuredInvitationCode = dependencies.configuredInvitationCode
+    ?? process.env.ADMIN_SIGNUP_INVITATION_CODE;
+
+  return registerAdminWithInvitation(request, response, {
+    ...dependencies,
+    configuredInvitationCode,
+    invitationLockId: initialAdminLockId,
+    requireExistingAdmin: false,
+    lockAndRejectIfAdminExists: true,
+  });
+}
+
+export async function registerAdditionalAdmin(request, response, dependencies = {}) {
+  const configuredInvitationCode = dependencies.configuredInvitationCode
+    ?? process.env.ADMIN_ADDITIONAL_SIGNUP_INVITATION_CODE;
+  const invitationLockId = typeof configuredInvitationCode === 'string'
+    ? getAdditionalInvitationLockId(configuredInvitationCode)
+    : 'additional-admin-unconfigured';
+
+  return registerAdminWithInvitation(request, response, {
+    ...dependencies,
+    configuredInvitationCode,
+    invitationLockId,
+    requireExistingAdmin: true,
+    lockAndRejectIfAdminExists: false,
   });
 }
 

@@ -27,6 +27,23 @@ export async function registerAdmin({
   return response.data;
 }
 
+export async function registerAdditionalAdmin({
+  firstName,
+  lastName,
+  email,
+  password,
+  invitationCode,
+}) {
+  const response = await api.post('/auth/admin-signup/additional', {
+    firstName,
+    lastName,
+    email,
+    password,
+    invitationCode,
+  });
+  return response.data;
+}
+
 export async function login({ email, password }) {
   const response = await api.post('/auth/login', { email, password });
   return response.data;

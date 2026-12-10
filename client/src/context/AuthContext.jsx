@@ -71,6 +71,14 @@ export function AuthProvider({ children }) {
     return result.user;
   }
 
+  async function registerAdditionalAdmin(details) {
+    const result = await authService.registerAdditionalAdmin(details);
+    storeAuthToken(result.token);
+    setToken(result.token);
+    setUser(result.user);
+    return result.user;
+  }
+
   const updateProfilePhoto = useCallback((profilePhoto) => {
     setUser((current) => (
       current && current.profilePhoto !== profilePhoto
@@ -94,6 +102,7 @@ export function AuthProvider({ children }) {
       login,
       register,
       registerAdmin,
+      registerAdditionalAdmin,
       logout,
       updateProfilePhoto,
     }),

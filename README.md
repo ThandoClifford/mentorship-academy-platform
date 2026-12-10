@@ -137,6 +137,22 @@ Do not delete or alter existing users if registration or login does not work;
 first confirm the deployed backend's database target and inspect the existing
 record safely.
 
+### Additional administrators
+
+For each additional administrator, generate a new random invitation secret of
+at least 32 bytes and set it as
+`ADMIN_ADDITIONAL_SIGNUP_INVITATION_CODE` in the Render backend environment.
+Share the secret with the invitee over a secure channel and direct them to
+`/admin-signup/additional`. An administrator must already exist. The endpoint
+assigns the `ADMIN` role, rejects duplicate emails, and stores a one-time lock
+and user in the same MongoDB transaction. The database stores a digest-derived
+lock ID, not the invitation itself.
+
+Each configured additional invitation permits one successful registration.
+Remove the variable after use; to invite another administrator, configure a
+new random secret. Never put this value in Netlify settings, frontend code,
+source control, or logs. Use HTTPS when sharing and submitting invitations.
+
 ## Production build
 
 ```bash
