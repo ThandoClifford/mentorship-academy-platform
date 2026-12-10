@@ -5,7 +5,6 @@ import User, { USER_ROLES } from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 
 const confirmationValue = 'CREATE_FIRST_ADMIN';
-const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 const lockId = 'initial-production-admin';
 
 function requireDatabase() {
