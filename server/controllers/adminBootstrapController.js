@@ -36,7 +36,7 @@ function readConfiguration() {
   if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) {
     throw new ApiError(503, 'Administrator setup details are incomplete.');
   }
-  if (!email || email.length > 254 || !emailPattern.test(email)) {
+  if (!email || email.length > 254 || email.indexOf('@') < 1 || email.lastIndexOf('.') <= email.indexOf('@') + 1 || email.includes(' ')) {
     throw new ApiError(503, 'Administrator setup details are invalid.');
   }
   const passwordBytes = Buffer.byteLength(password ?? '', 'utf8');
