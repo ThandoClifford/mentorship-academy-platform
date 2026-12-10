@@ -101,6 +101,20 @@ export async function createFirstAdmin(request, response) {
     });
     accountCreated = true;
 
+    // Disable the endpoint immediately in this running process. The unique
+    // database lock also prevents reuse after a process restart.
+    for (const name of [
+      'ADMIN_BOOTSTRAP_ENABLED',
+      'ADMIN_BOOTSTRAP_CONFIRM',
+      'ADMIN_BOOTSTRAP_KEY',
+      'ADMIN_FIRST_NAME',
+      'ADMIN_LAST_NAME',
+      'ADMIN_EMAIL',
+      'ADMIN_PASSWORD',
+    ]) {
+      delete process.env[name];
+    }
+
     response.status(201).json({
       message: 'The initial administrator account was created successfully. Remove the temporary bootstrap environment variables now.',
       user: {
