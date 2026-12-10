@@ -1,0 +1,55 @@
+name: Bootstrap administrator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap-admin:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.12'
+
+      - name: Install backend dependencies
+        run: npm ci --workspace=server --include-workspace-root=false
+
+      - name: Validate required secrets
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in MONGO_URI ADMIN_BOOTSTRAP_CONFIRM ADMIN_FIRST_NAME ADMIN_LAST_NAME ADMIN_EMAIL ADMIN_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              printf '::error::Required GitHub secret %s is missing or empty.\n' "$name"
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            exit 1
+          fi
+        env:
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+          ADMIN_BOOTSTRAP_CONFIRM: ${{ secrets.ADMIN_BOOTSTRAP_CONFIRM }}
+          ADMIN_FIRST_NAME: ${{ secrets.ADMIN_FIRST_NAME }}
+          ADMIN_LAST_NAME: ${{ secrets.ADMIN_LAST_NAME }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+
+      - name: Create initial administrator
+        run: node scripts/bootstrapAdmin.js
+        working-directory: server
+        env:
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+          ADMIN_BOOTSTRAP_CONFIRM: ${{ secrets.ADMIN_BOOTSTRAP_CONFIRM }}
+          ADMIN_FIRST_NAME: ${{ secrets.ADMIN_FIRST_NAME }}
+          ADMIN_LAST_NAME: ${{ secrets.ADMIN_LAST_NAME }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
