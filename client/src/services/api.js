@@ -1,7 +1,11 @@
 import axios from 'axios';
 
 const AUTH_TOKEN_KEY = 'mentorship_academy_token';
-const authSubmissionPaths = ['/auth/login', '/auth/register'];
+const authSubmissionPaths = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/admin-signup',
+];
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',

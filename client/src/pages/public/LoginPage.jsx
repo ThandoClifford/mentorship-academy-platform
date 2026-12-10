@@ -95,6 +95,9 @@ export default function LoginPage() {
         <p className="auth-switch">
           New to the Academy? <Link to="/register" state={location.state}>Create an account</Link>
         </p>
+        <p className="auth-switch">
+          Administrator? <Link to="/admin-signup">Register with an invitation</Link>
+        </p>
       </div>
     </section>
   );

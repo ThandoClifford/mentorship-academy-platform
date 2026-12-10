@@ -7,6 +7,7 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import HomePage from './pages/public/HomePage.jsx';
 import LoginPage from './pages/public/LoginPage.jsx';
 import RegisterPage from './pages/public/RegisterPage.jsx';
+import AdminSignupPage from './pages/public/AdminSignupPage.jsx';
 import MenteeProfilePage from './pages/mentee/ProfilePage.jsx';
 import MenteeDashboardPage from './pages/mentee/MenteeDashboardPage.jsx';
 import MenteeSettingsPage from './pages/mentee/MenteeSettingsPage.jsx';
@@ -80,8 +81,16 @@ export default function App() {
             </GuestOnlyRoute>
           }
         />
+        <Route
+          path="admin-signup"
+          element={
+            <GuestOnlyRoute>
+              <AdminSignupPage />
+            </GuestOnlyRoute>
+          }
+        />
         {publicRoutes
-          .filter((page) => !['login', 'register', 'mentor/register'].includes(page.path))
+          .filter((page) => !['login', 'register', 'mentor/register', 'admin-signup'].includes(page.path))
           .map((page) => (
             <Route
               key={page.path}

@@ -10,6 +10,23 @@ export async function register({ firstName, lastName, email, password }) {
   return response.data;
 }
 
+export async function registerAdmin({
+  firstName,
+  lastName,
+  email,
+  password,
+  invitationCode,
+}) {
+  const response = await api.post('/auth/admin-signup', {
+    firstName,
+    lastName,
+    email,
+    password,
+    invitationCode,
+  });
+  return response.data;
+}
+
 export async function login({ email, password }) {
   const response = await api.post('/auth/login', { email, password });
   return response.data;

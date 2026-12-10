@@ -113,61 +113,29 @@ enable this command in production.
 
 ## First production administrator
 
-The one-time `node server/scripts/bootstrapAdmin.js` command creates the first
-administrator through the existing `User` model and password-hashing hook. It
-is never run during application startup. It refuses to modify an existing
-account, and refuses to run if an administrator already exists.
+The API connects to the `mentorship_academy` database (the `dbName` option in
+`server/config/database.js`) and Mongoose stores `User` documents in the
+`users` collection. If a previously created account is not visible in Atlas,
+confirm that the Render service and Atlas Data Explorer use the same cluster
+and deployment; do not print or share the connection URI when investigating.
 
-In the Render backend service's environment settings, temporarily add:
+To create the initial administrator, set a randomly generated secret of at
+least 32 bytes as `ADMIN_SIGNUP_INVITATION_CODE` in the Render backend
+environment. Never put this value in the frontend or source control. Open
+`/admin-signup` on the deployed frontend and submit the account details and
+invitation. The API creates the user and a persistent one-time lock in a MongoDB
+transaction, applies the normal User password-hashing hook, and logs in the
+new administrator. Use a MongoDB deployment that supports transactions and
+confirm the Atlas cluster tier and topology before signup. The API assigns the
+`ADMIN` role itself and rejects registration if an administrator or matching
+account already exists.
 
-- `ADMIN_BOOTSTRAP_CONFIRM` with the exact value `CREATE_FIRST_ADMIN`
-- `ADMIN_FIRST_NAME`
-- `ADMIN_LAST_NAME`
-- `ADMIN_EMAIL`
-- `ADMIN_PASSWORD` (store it as a secret)
-
-Keep the existing `MONGO_URI` unchanged. Do not put the password in a shell
-command or commit it to a file. After the backend has loaded the temporary
-environment values, open its Render Shell at the repository root and run:
-
-```bash
-node server/scripts/bootstrapAdmin.js
-```
-
-The script prints only a generic success message. Verify by signing in through
-the platform and opening the admin dashboard; admin routes require a valid
-session and the `ADMIN` role. After successful verification, remove all five
-temporary `ADMIN_BOOTSTRAP_*` / `ADMIN_*` values listed above from the Render
-backend environment. Do not rerun the command if an account or administrator
-already exists; investigate manually rather than changing existing accounts.
-
-## First production administrator via the temporary API endpoint
-
-The API also provides a temporary, one-time endpoint at
-`POST /api/auth/bootstrap-admin`. It is disabled unless all bootstrap
-environment variables are configured on the backend:
-
-- `ADMIN_BOOTSTRAP_ENABLED=true`
-- `ADMIN_BOOTSTRAP_CONFIRM=CREATE_FIRST_ADMIN`
-- `ADMIN_BOOTSTRAP_KEY` (generate a random secret of at least 32 characters)
-- `ADMIN_FIRST_NAME`
-- `ADMIN_LAST_NAME`
-- `ADMIN_EMAIL`
-- `ADMIN_PASSWORD` (8–72 UTF-8 bytes)
-
-Keep `MONGO_URI` unchanged. The endpoint accepts no credentials in its
-request body. Send the secret only in the HTTPS request header
-`x-admin-bootstrap-key`. It creates the configured account through the
-existing `User` model, so the normal bcrypt password hook is applied. It
-refuses to run if any administrator exists, if the configured email already
-exists, or if the one-time database lock has already been claimed.
-
-After a successful 201 response, immediately remove all seven
-`ADMIN_BOOTSTRAP_*` and `ADMIN_*` variables listed above from the Render
-backend environment. Do not expose the key or password in source control,
-screenshots, chat, URL query parameters, or public frontend code. If setup
-fails after the database lock is claimed, investigate the database state
-before attempting recovery; do not delete the lock casually.
+After confirming access to the admin dashboard, remove
+`ADMIN_SIGNUP_INVITATION_CODE` from Render. The database lock remains, so the
+invitation cannot be reused even if the environment value is later restored.
+Do not delete or alter existing users if registration or login does not work;
+first confirm the deployed backend's database target and inspect the existing
+record safely.
 
 ## Production build
 
