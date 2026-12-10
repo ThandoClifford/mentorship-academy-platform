@@ -141,6 +141,34 @@ temporary `ADMIN_BOOTSTRAP_*` / `ADMIN_*` values listed above from the Render
 backend environment. Do not rerun the command if an account or administrator
 already exists; investigate manually rather than changing existing accounts.
 
+## First production administrator via the temporary API endpoint
+
+The API also provides a temporary, one-time endpoint at
+`POST /api/auth/bootstrap-admin`. It is disabled unless all bootstrap
+environment variables are configured on the backend:
+
+- `ADMIN_BOOTSTRAP_ENABLED=true`
+- `ADMIN_BOOTSTRAP_CONFIRM=CREATE_FIRST_ADMIN`
+- `ADMIN_BOOTSTRAP_KEY` (generate a random secret of at least 32 characters)
+- `ADMIN_FIRST_NAME`
+- `ADMIN_LAST_NAME`
+- `ADMIN_EMAIL`
+- `ADMIN_PASSWORD` (8–72 UTF-8 bytes)
+
+Keep `MONGO_URI` unchanged. The endpoint accepts no credentials in its
+request body. Send the secret only in the HTTPS request header
+`x-admin-bootstrap-key`. It creates the configured account through the
+existing `User` model, so the normal bcrypt password hook is applied. It
+refuses to run if any administrator exists, if the configured email already
+exists, or if the one-time database lock has already been claimed.
+
+After a successful 201 response, immediately remove all seven
+`ADMIN_BOOTSTRAP_*` and `ADMIN_*` variables listed above from the Render
+backend environment. Do not expose the key or password in source control,
+screenshots, chat, URL query parameters, or public frontend code. If setup
+fails after the database lock is claimed, investigate the database state
+before attempting recovery; do not delete the lock casually.
+
 ## Production build
 
 ```bash
